@@ -322,7 +322,12 @@ export default function HandbookPage() {
                 {folders.map(folder => {
                   const items = articlesByFolder.get(folder.id) ?? []
                   return (
-                    <Accordion.Item key={folder.id} value={folder.id}>
+                    <Accordion.Item
+                      key={folder.id}
+                      value={folder.id}
+                      id={`folder-${folder.id}`}
+                      style={{scrollMarginTop: 72}}
+                    >
                       <Group
                         justify="space-between"
                         wrap="nowrap"
