@@ -23,7 +23,6 @@ import {
 } from "@mantine/core"
 import {notifications} from "@mantine/notifications"
 import {IconBell} from "@tabler/icons-react"
-import Cookies from "js-cookie"
 import * as React from "react"
 import {useTranslation} from "react-i18next"
 import {useNavigate} from "react-router-dom"
@@ -64,6 +63,8 @@ const NotificationsMenu: React.FC = () => {
   const [markRead] = useMarkLibraryNotificationReadMutation()
   const [markingId, setMarkingId] = React.useState<string | null>(null)
   const [opened, setOpened] = React.useState(false)
+  const refetchRef = React.useRef(refetch)
+  refetchRef.current = refetch
 
   React.useEffect(() => subscribeNotificationsMenu(setOpened), [])
 
@@ -75,29 +76,53 @@ const NotificationsMenu: React.FC = () => {
     if (!hasScope) {
       return
     }
-    const baseWs = getWSURL()
-    if (!baseWs) {
+    const wsUrl = getWSURL()
+    if (!wsUrl) {
       return
     }
-    const token = Cookies.get("access_token")
-    const wsUrl = (() => {
-      if (!token) {
-        return baseWs
+
+    let stopped = false
+    let socket: WebSocket | null = null
+    let retryTimer = 0
+
+    const connect = () => {
+      if (stopped) {
+        return
       }
-      const sep = baseWs.includes("?") ? "&" : "?"
-      return `${baseWs}${sep}token=${encodeURIComponent(token)}`
-    })()
-    const ws = new WebSocket(wsUrl)
-    const onMessage = () => {
-      refetch()
-      dispatch(apiSlice.util.invalidateTags(["Feedback"]))
+      const ws = new WebSocket(wsUrl)
+      socket = ws
+      ws.addEventListener("message", (event: MessageEvent<string>) => {
+        let kind = ""
+        try {
+          kind = String(
+            (JSON.parse(event.data) as {type?: string}).type ?? ""
+          )
+        } catch {
+          return
+        }
+        // The server greets every socket with "connected". Refetch only when
+        // a notification actually changes.
+        if (kind !== "notifications_updated") {
+          return
+        }
+        void refetchRef.current()
+        dispatch(apiSlice.util.invalidateTags(["Feedback"]))
+      })
+      ws.addEventListener("close", () => {
+        if (stopped || socket !== ws) {
+          return
+        }
+        retryTimer = window.setTimeout(connect, 15_000)
+      })
     }
-    ws.addEventListener("message", onMessage)
+
+    connect()
     return () => {
-      ws.removeEventListener("message", onMessage)
-      ws.close()
+      stopped = true
+      window.clearTimeout(retryTimer)
+      socket?.close()
     }
-  }, [dispatch, hasScope, refetch])
+  }, [dispatch, hasScope])
 
   const parsePayload = (payload: string | null): NotificationPayload | null => {
     if (!payload) {

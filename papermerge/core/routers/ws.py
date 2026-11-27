@@ -51,11 +51,28 @@ async def notifications_marker(user_id: UUID) -> tuple[int, str]:
         return int(row[0] or 0), max_created
 
 
+def access_token_from_websocket(websocket: WebSocket) -> str | None:
+    """Cookie is sent on the upgrade; the query token is a legacy fallback.
+
+    Browsers cannot set Authorization on WebSocket, and putting the JWT in
+    the URL leaks it into logs and the console when the handshake fails.
+    """
+    query_token = (websocket.query_params.get("token") or "").strip()
+    if query_token:
+        return query_token
+    header = (websocket.headers.get("authorization") or "").strip()
+    if header.lower().startswith("bearer "):
+        bearer = header[7:].strip()
+        if bearer:
+            return bearer
+    return (websocket.cookies.get("access_token") or "").strip() or None
+
+
 @router.websocket("/ws")
 async def ws_notifications(websocket: WebSocket):
-    token = websocket.query_params.get("token")
     user_id = await resolve_ws_user_id(
-        token, requested_dev_username_from_ws(websocket)
+        access_token_from_websocket(websocket),
+        requested_dev_username_from_ws(websocket),
     )
     if not user_id:
         await websocket.close(code=1008)
