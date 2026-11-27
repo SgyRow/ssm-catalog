@@ -6,7 +6,11 @@ import {
   useMarkLibraryNotificationReadMutation
 } from "@/features/library/libraryApiSlice"
 import {libraryItemHref, libraryItemKey} from "@/features/library/libraryItem"
-import {useGetHandbookArticlesQuery} from "@/features/handbook/handbookApiSlice"
+import {
+  useGetHandbookArticlesQuery,
+  useGetHandbookFoldersQuery
+} from "@/features/handbook/handbookApiSlice"
+import {useGetCitizenCategoriesQuery} from "@/features/citizen_categories/citizenCategoriesApiSlice"
 import {
   useGetPortalFeedQuery,
   useGetPortalNodesQuery,
@@ -24,7 +28,7 @@ import {selectCurrentUser} from "@/slices/currentUser"
 import type {UserDetails} from "@/types"
 import {drop_extension, formatNodeDisplayTitle} from "@/utils"
 import {formatApiDateTimeCompact} from "@/utils/formatDateTime"
-import {Loader, Text} from "@mantine/core"
+import {Loader, Pagination, Text} from "@mantine/core"
 import {
   IconApps,
   IconBell,
@@ -36,19 +40,41 @@ import {
   IconStar,
   IconUsersGroup
 } from "@tabler/icons-react"
-import {useMemo} from "react"
+import {useMemo, useState} from "react"
 import {useSelector} from "react-redux"
 import {Link} from "react-router-dom"
 import {useTranslation} from "react-i18next"
 
 const NEWS_PREVIEW = 3
-const HANDBOOK_PREVIEW = 6
+const BLOCK_PAGE_SIZE = 6
 const FAVORITES_PREVIEW = 4
 const ALERTS_PREVIEW = 4
 
 function isMspFolderTitle(title: string): boolean {
   const n = title.toLowerCase()
   return n.includes("мер") || n.includes("поддержк") || n.includes("мсп")
+}
+
+type HandbookEntry =
+  | {
+      kind: "folder"
+      id: string
+      title: string
+      count: number
+    }
+  | {
+      kind: "item"
+      id: string
+      title: string
+      updated_at: string
+    }
+
+function usePaged<T>(items: T[], pageSize: number) {
+  const [page, setPage] = useState(1)
+  const pages = Math.max(1, Math.ceil(items.length / pageSize))
+  const current = Math.min(page, pages)
+  const slice = items.slice((current - 1) * pageSize, current * pageSize)
+  return {page: current, pages, slice, setPage}
 }
 
 type AlertView = {
@@ -87,6 +113,8 @@ export default function PortalHomePage() {
     skip: !canViewFavorites
   })
   const {data: handbook} = useGetHandbookArticlesQuery()
+  const {data: handbookFolders} = useGetHandbookFoldersQuery()
+  const {data: citizenCategories} = useGetCitizenCategoriesQuery()
 
   const {data: alerts} = useGetLibraryNotificationsQuery(50, {
     skip: !canViewAlerts
@@ -105,6 +133,47 @@ export default function PortalHomePage() {
   const mspPath = mspFolder ? `/portal/folder/${mspFolder.id}` : catalogPath
 
   const newsItems = feed?.items ?? []
+
+  const handbookEntries = useMemo<HandbookEntry[]>(() => {
+    const articles = handbook ?? []
+    const folders = [...(handbookFolders ?? [])].sort(
+      (a, b) => a.sort_order - b.sort_order || a.title.localeCompare(b.title)
+    )
+    const counts = new Map<string, number>()
+    for (const article of articles) {
+      if (!article.folder_id) {
+        continue
+      }
+      counts.set(article.folder_id, (counts.get(article.folder_id) ?? 0) + 1)
+    }
+    const folderRows: HandbookEntry[] = folders.map(folder => ({
+      kind: "folder",
+      id: folder.id,
+      title: folder.title,
+      count: counts.get(folder.id) ?? 0
+    }))
+    const itemRows: HandbookEntry[] = [...articles]
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .map(article => ({
+        kind: "item",
+        id: article.id,
+        title: article.title,
+        updated_at: article.updated_at
+      }))
+    return [...folderRows, ...itemRows]
+  }, [handbook, handbookFolders])
+
+  const handbookPage = usePaged(handbookEntries, BLOCK_PAGE_SIZE)
+
+  const categoryRows = useMemo(
+    () =>
+      [...(citizenCategories ?? [])].sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, {sensitivity: "base"})
+      ),
+    [citizenCategories]
+  )
+  const categoryPage = usePaged(categoryRows, BLOCK_PAGE_SIZE)
+
   const favoriteRows = (favorites ?? [])
     .filter(row => !row.in_trash)
     .slice(0, FAVORITES_PREVIEW)
@@ -259,52 +328,19 @@ export default function PortalHomePage() {
             ) : newsItems.length === 0 ? (
               <div className={classes.empty}>{t("portal.feed_empty")}</div>
             ) : (
-              newsItems.map(item => (
-                <NewsPreview
-                  key={item.id}
-                  item={item}
-                  documentNavState={documentNavState}
-                />
-              ))
-            )}
-          </section>
-
-          <section className={`${classes.card} ${classes.cardFill}`}>
-            <div className={classes.cardHead}>
-              <h2>
-                <IconNotebook size={20} stroke={1.8} />
-                {t("handbook.title")}
-              </h2>
-              <Link className={classes.more} to="/handbook">
-                {t("home.handbook_open")}
-              </Link>
-            </div>
-            {(handbook ?? []).length === 0 ? (
-              <div className={classes.handbookBody} />
-            ) : (
-              <div className={classes.listBody}>
-                {(handbook ?? []).slice(0, HANDBOOK_PREVIEW).map(item => (
-                  <Link
+              <div>
+                {newsItems.map(item => (
+                  <NewsPreview
                     key={item.id}
-                    className={classes.row}
-                    to={`/handbook/${item.id}`}
-                  >
-                    <span className={classes.grow}>
-                      {item.title}
-                      <span className={classes.sub}>
-                        {formatApiDateTimeCompact(item.updated_at)}
-                      </span>
-                    </span>
-                  </Link>
+                    item={item}
+                    documentNavState={documentNavState}
+                  />
                 ))}
               </div>
             )}
-          </section>
-
-          <div className={classes.stack}>
             {canViewAlerts ? (
-              <section className={classes.alerts} aria-label={t("home.alerts")}>
-                <div className={classes.alertsHead}>
+              <div aria-label={t("home.alerts")}>
+                <div className={classes.sectionHead}>
                   <h2>
                     <IconBell size={18} stroke={1.8} />
                     {t("home.alerts")}
@@ -348,8 +384,115 @@ export default function PortalHomePage() {
                     </Link>
                   ))
                 )}
-              </section>
+              </div>
             ) : null}
+          </section>
+
+          <section className={classes.card}>
+            <div className={classes.cardHead}>
+              <h2>
+                <IconNotebook size={20} stroke={1.8} />
+                {t("handbook.title")}
+              </h2>
+              <Link className={classes.more} to="/handbook">
+                {t("home.handbook_open")}
+              </Link>
+            </div>
+            {handbookEntries.length === 0 ? (
+              <div className={classes.handbookBody} />
+            ) : (
+              <>
+                {handbookPage.slice.map(entry =>
+                  entry.kind === "folder" ? (
+                    <Link
+                      key={`folder-${entry.id}`}
+                      className={classes.row}
+                      to={`/handbook#folder-${entry.id}`}
+                    >
+                      <IconFolder
+                        className={classes.folderIcon}
+                        size={18}
+                        stroke={1.8}
+                      />
+                      <span className={classes.grow}>
+                        {entry.title}
+                        <span className={classes.sub}>
+                          {t("handbook.folder_label")}
+                          {" · "}
+                          {entry.count}
+                        </span>
+                      </span>
+                    </Link>
+                  ) : (
+                    <Link
+                      key={entry.id}
+                      className={classes.row}
+                      to={`/handbook/${entry.id}`}
+                    >
+                      <span className={classes.grow}>
+                        {entry.title}
+                        <span className={classes.sub}>
+                          {formatApiDateTimeCompact(entry.updated_at)}
+                        </span>
+                      </span>
+                    </Link>
+                  )
+                )}
+                <BlockPager
+                  page={handbookPage.page}
+                  pages={handbookPage.pages}
+                  onChange={handbookPage.setPage}
+                />
+              </>
+            )}
+          </section>
+
+          <div className={classes.stack}>
+            <section className={classes.card}>
+              <div className={classes.cardHead}>
+                <h2>
+                  <IconUsersGroup size={20} stroke={1.8} />
+                  {t("citizen_categories.nav")}
+                </h2>
+                <Link className={classes.more} to="/citizen-categories">
+                  {t("home.categories_all")}
+                </Link>
+              </div>
+              {categoryRows.length === 0 ? (
+                <div className={classes.empty}>
+                  {t("citizen_categories.empty")}
+                </div>
+              ) : (
+                <>
+                  {categoryPage.slice.map(cat => (
+                    <Link
+                      key={cat.id}
+                      className={classes.row}
+                      to={`/citizen-categories/${cat.id}`}
+                    >
+                      <IconUsersGroup
+                        className={classes.catIcon}
+                        size={18}
+                        stroke={1.8}
+                      />
+                      <span className={classes.grow}>
+                        {cat.name}
+                        <span className={classes.sub}>
+                          {t("citizen_categories.folder_count", {
+                            count: cat.folder_count
+                          })}
+                        </span>
+                      </span>
+                    </Link>
+                  ))}
+                  <BlockPager
+                    page={categoryPage.page}
+                    pages={categoryPage.pages}
+                    onChange={categoryPage.setPage}
+                  />
+                </>
+              )}
+            </section>
 
             {canViewFavorites ? (
               <section className={classes.card}>
@@ -392,6 +535,30 @@ export default function PortalHomePage() {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+function BlockPager({
+  page,
+  pages,
+  onChange
+}: {
+  page: number
+  pages: number
+  onChange: (page: number) => void
+}) {
+  if (pages <= 1) {
+    return null
+  }
+  return (
+    <div className={classes.pager}>
+      <Pagination
+        size="sm"
+        value={page}
+        total={pages}
+        onChange={onChange}
+      />
     </div>
   )
 }
