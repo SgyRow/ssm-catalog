@@ -271,7 +271,8 @@ export const apiSliceWithNodes = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (_result, _error, arg) => [
         {type: "Node", id: arg.nodeID},
-        "Node"
+        "Node",
+        ...portalNodesInvalidationTags()
       ]
     })
   })

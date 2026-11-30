@@ -15,6 +15,8 @@ import {
   makePortalDocumentNavState,
   type PortalDocumentNavState
 } from "@/features/portal/portalNavState"
+import EditNodeVisibilityModal from "@/components/EditNodeVisibilityModal/EditNodeVisibilityModal"
+import {useDisclosure} from "@mantine/hooks"
 import {COMMANDER_VIEW, NODE_CREATE, NODE_UPDATE, PORTAL_SECTION_CREATE} from "@/scopes"
 import StandMeasureSections from "@/features/portal/components/StandMeasureSections"
 import {selectCurrentUser} from "@/slices/currentUser"
@@ -69,6 +71,8 @@ export default function PortalFolderPage() {
   const user = useSelector(selectCurrentUser) as UserDetails | null
   const scopes = user?.scopes ?? []
   const portalFolderTreeOpen = useAppSelector(selectHomeFolderTreeOpen)
+  const [visibilityOpened, {open: openVisibility, close: closeVisibility}] =
+    useDisclosure(false)
 
   const {data: root} = useGetPortalRootQuery()
   const parentId = folderId || root?.id
@@ -144,6 +148,7 @@ export default function PortalFolderPage() {
   }
 
   const showCommanderLink = scopes.includes(COMMANDER_VIEW)
+  const canEditVisibility = scopes.includes(NODE_UPDATE)
 
   const standsCrumb = trail.find(([, title]) => title === STANDS_SECTION)
   const standsIdx = trail.findIndex(([, title]) => title === STANDS_SECTION)
@@ -215,6 +220,11 @@ export default function PortalFolderPage() {
                 onChange={() => dispatch(homeFolderTreeToggled())}
               />
             ) : null}
+            {canEditVisibility ? (
+              <Button variant="default" onClick={openVisibility}>
+                {t("node.visibility.button")}
+              </Button>
+            ) : null}
             {showCommanderLink ? (
               <Button component={Link} to={`/folder/${parentId}`}>
                 {t("portal.manage_in_commander")}
@@ -281,6 +291,13 @@ export default function PortalFolderPage() {
           </HideEmptyFolders>
         )}
       </Stack>
+      {canEditVisibility ? (
+        <EditNodeVisibilityModal
+          opened={visibilityOpened}
+          onClose={closeVisibility}
+          nodeID={parentId}
+        />
+      ) : null}
     </Group>
   )
 }

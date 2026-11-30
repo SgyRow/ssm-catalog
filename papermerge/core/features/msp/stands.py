@@ -139,7 +139,29 @@ async def _ensure_section(
             )
         )
         await db_session.flush()
+    await _publish_section_if_unset(db_session, section_id)
     return section_id, group_id, None
+
+
+async def _publish_section_if_unset(db_session: AsyncSession, section_id: UUID) -> None:
+    """A new section has no visibility row, which means private.
+
+    Portal root access does not inherit to children, so employees with
+    portal view never see the navbar entry. Match the other catalog
+    sections and publish it until an admin sets access explicitly.
+    """
+    from papermerge.core.features.nodes.db.visibility_orm import (
+        NodeAccessLevel,
+        NodeVisibility,
+    )
+
+    existing = await db_session.get(NodeVisibility, section_id)
+    if existing is not None:
+        return
+    db_session.add(
+        NodeVisibility(node_id=section_id, access_level=NodeAccessLevel.public)
+    )
+    await db_session.flush()
 
 
 async def _ensure_measure_folder(
