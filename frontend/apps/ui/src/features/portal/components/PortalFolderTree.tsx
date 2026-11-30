@@ -179,6 +179,8 @@ type Props = {
   /** Total sidebar height (title + scrollable tree area). */
   height: number | string
   documentNavState: PortalDocumentNavState
+  /** Folder titles omitted from the tree root (the stand section has its own nav). */
+  hiddenRootChildTitles?: string[]
   /** Where folder nodes navigate: portal catalog vs dual-panel commander. */
   folderNav?: PortalFolderTreeFolderNav
   /** Required when `folderNav` is `commander` (preserves commander page size). */
@@ -191,6 +193,7 @@ export default function PortalFolderTree({
   currentFolderId,
   height,
   documentNavState,
+  hiddenRootChildTitles,
   folderNav = "portal",
   commanderPageSize
 }: Props) {
@@ -221,11 +224,15 @@ export default function PortalFolderTree({
   treeDataRef.current = treeData
   const [rootLoading, setRootLoading] = useState(true)
   const portalListingRevision = useAppSelector(state => {
-    const entry = apiSlice.endpoints.getPortalNodes.select({
-      parentId: currentFolderId,
-      page_size: 100
-    })(state)
-    return entry.fulfilledTimeStamp
+    const stamps = [100, 500].map(page_size => {
+      const entry = apiSlice.endpoints.getPortalNodes.select({
+        parentId: currentFolderId,
+        page_size
+      })(state)
+      return entry.fulfilledTimeStamp ?? 0
+    })
+    const latest = Math.max(...stamps)
+    return latest || undefined
   })
   const prevPortalListingRevision = useRef<number | undefined>()
 
@@ -282,11 +289,15 @@ export default function PortalFolderTree({
       }
       loadingRef.current.add(folderId)
       try {
-        const items = await visiblePortalNodes(
+        let items = await visiblePortalNodes(
           await fetchAllPages(folderId),
           findNodeLabel(treeDataRef.current, folderId) === INFORMATION_FOLDER,
           fetchAllPages
         )
+        if (folderId === portalRootId && hiddenRootChildTitles?.length) {
+          const hidden = new Set(hiddenRootChildTitles)
+          items = items.filter(item => !hidden.has(item.title))
+        }
         loadedRef.current.add(folderId)
         const mapped = items.length > 0 ? items.map(nodeToTreeData) : undefined
         setTreeData(prev => replaceFolderChildren(prev, folderId, mapped ?? []))
@@ -294,7 +305,7 @@ export default function PortalFolderTree({
         loadingRef.current.delete(folderId)
       }
     },
-    [fetchAllPages, nodeToTreeData]
+    [fetchAllPages, nodeToTreeData, portalRootId, hiddenRootChildTitles]
   )
 
   const ensureLoadedRef = useRef(ensureLoaded)
@@ -318,7 +329,11 @@ export default function PortalFolderTree({
     let cancelled = false
     ;(async () => {
       try {
-        const items = await fetchAllPages(portalRootId)
+        let items = await fetchAllPages(portalRootId)
+        if (hiddenRootChildTitles?.length) {
+          const hidden = new Set(hiddenRootChildTitles)
+          items = items.filter(item => !hidden.has(item.title))
+        }
         if (cancelled) {
           return
         }
@@ -344,7 +359,13 @@ export default function PortalFolderTree({
     return () => {
       cancelled = true
     }
-  }, [portalRootId, portalRootTitle, fetchAllPages, nodeToTreeData])
+  }, [
+    portalRootId,
+    portalRootTitle,
+    fetchAllPages,
+    nodeToTreeData,
+    hiddenRootChildTitles
+  ])
 
   useEffect(() => {
     if (rootLoading || !portalListingRevision) {

@@ -169,6 +169,25 @@ async def npa_dedupe(
         raise typer.Exit(1)
 
 
+@app.command("ensure-stands")
+@async_command
+async def ensure_stands():
+    """Move stand materials out of measures into «Оформление стендов»."""
+    from papermerge.core.features.msp.stands import ensure_stand_layout
+
+    async with AsyncSessionLocal() as db_session:
+        stats = await ensure_stand_layout(db_session)
+        await db_session.commit()
+    if stats.skipped:
+        console.print(f"[red]Skipped:[/red] {stats.skipped}")
+        raise typer.Exit(1)
+    console.print(
+        f"[green]Stands[/green] section={stats.section_id} "
+        f"measures={stats.measures} moved={stats.moved} "
+        f"removed_sources={stats.sources_removed}"
+    )
+
+
 @app.command("pdf")
 @async_command
 async def msp_pdf_render(

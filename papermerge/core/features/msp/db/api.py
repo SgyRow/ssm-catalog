@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from papermerge.core.features.msp import folder_template
+from papermerge.core.features.msp.stands import relocate_measure_stands
 from papermerge.core.features.msp.db import orm
 from papermerge.core.features.msp.htmlutil import is_empty_body, sanitize_msp_html
 from papermerge.core.features.msp.schema import (
@@ -272,6 +273,7 @@ async def create_msp(
         db_session.add(section)
 
     await ensure_default_normative_folders(db_session, msp.id)
+    await relocate_measure_stands(db_session, msp, title)
 
     await db_session.commit()
     created = await get_msp(db_session, msp.id)
@@ -337,13 +339,21 @@ async def update_msp(
             msp.sections.remove(section)
         msp.sections.extend(new_sections)
 
+    node_title = (
+        await db_session.execute(
+            select(nodes_orm.Node.title).where(nodes_orm.Node.id == msp.node_id)
+        )
+    ).scalar_one()
     if title is not None and title.strip():
+        node_title = title.strip()
         stmt = (
             update(nodes_orm.Node)
             .where(nodes_orm.Node.id == msp.node_id)
-            .values(title=title)
+            .values(title=node_title)
         )
         await db_session.execute(stmt)
+
+    await relocate_measure_stands(db_session, msp, node_title)
 
     await db_session.commit()
     # The session is configured with expire_on_commit=False, so force a clean
@@ -356,6 +366,14 @@ async def delete_msp(db_session: AsyncSession, msp_id: UUID) -> None:
     msp = await get_msp(db_session, msp_id)
     if msp is None:
         return
+
+    # Stand files live outside the measure folder. Drop that folder first
+    # (the FK is SET NULL) so deleting the measure does not leave them behind.
+    stand_id = msp.stand_folder_id
+    if stand_id is not None and stand_id != msp.node_id:
+        msp.stand_folder_id = None
+        await db_session.flush()
+        await hard_delete_subtree(db_session, stand_id)
 
     # Delete the measure first (ORM cascades to its sections), then the
     # anchor folder together with everything inside it (standard subfolders

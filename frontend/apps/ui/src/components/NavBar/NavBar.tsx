@@ -1,4 +1,6 @@
 import {useGetFeedbackUnreadQuery} from "@/features/feedback/feedbackApiSlice"
+import {STANDS_SECTION} from "@/features/msp/standSection"
+import {useGetFolderQuery} from "@/features/nodes/apiSlice"
 import {
   useGetPortalNodesQuery,
   useGetPortalRootQuery
@@ -31,6 +33,7 @@ import {
   IconDatabaseExport,
   IconBook2,
   IconHome,
+  IconPresentation,
   IconMessages,
   IconMessageQuestion,
   IconNotebook,
@@ -47,16 +50,29 @@ import {useTranslation} from "react-i18next"
 /** Exact title of the Q&A folder under the portal library root. */
 const QA_FOLDER_TITLE = "Спрашивали - Отвечаем"
 
-function useNavActive(qaFolderId?: string | null) {
+function useNavActive(qaFolderId?: string | null, standsFolderId?: string | null) {
   const {pathname} = useLocation()
-  const qaPath = qaFolderId ? `/portal/folder/${qaFolderId}` : null
-  const onQa = Boolean(qaPath && pathname === qaPath)
+  const folderMatch = pathname.match(/^\/portal\/folder\/([^/]+)/)
+  const folderId = folderMatch?.[1]
+  const {data: folder} = useGetFolderQuery(folderId ?? "", {skip: !folderId})
+  const crumbIds = new Set((folder?.breadcrumb ?? []).map(([id]) => id))
+  const onQa = Boolean(
+    qaFolderId &&
+      (pathname === `/portal/folder/${qaFolderId}` || crumbIds.has(qaFolderId))
+  )
+  const onStands = Boolean(
+    standsFolderId &&
+      (pathname === `/portal/folder/${standsFolderId}` ||
+        crumbIds.has(standsFolderId))
+  )
   return {
     home: pathname === "/portal",
     catalog:
       (pathname.startsWith("/portal/folder/") ||
         pathname === "/portal/folder") &&
-      !onQa,
+      !onQa &&
+      !onStands,
+    stands: onStands,
     qa: onQa,
     citizenCategories:
       pathname === "/citizen-categories" ||
@@ -68,23 +84,23 @@ function useNavActive(qaFolderId?: string | null) {
   }
 }
 
-function useQaFolder() {
+function usePortalRootChild(title: string) {
   const user = useSelector(selectCurrentUser) as UserDetails | null
   const status = useSelector(selectCurrentUserStatus)
   const scopes = user?.scopes ?? []
-  const canBrowse =
-    status === "succeeded" && scopes.includes(PORTAL_VIEW)
+  const canBrowse = status === "succeeded" && scopes.includes(PORTAL_VIEW)
   const {data: portalRoot} = useGetPortalRootQuery(undefined, {
     skip: !canBrowse
   })
   const {data: rootNodes} = useGetPortalNodesQuery(
-    {parentId: portalRoot?.id ?? "", page_size: 100},
+    {parentId: portalRoot?.id ?? "", page_size: 500},
     {skip: !canBrowse || !portalRoot?.id}
   )
-  const qaFolder = (rootNodes?.items ?? []).find(
-    row => row.ctype === "folder" && row.title === QA_FOLDER_TITLE
+  return (
+    (rootNodes?.items ?? []).find(
+      row => row.ctype === "folder" && row.title === title
+    ) ?? null
   )
-  return qaFolder ?? null
 }
 
 function canOpenFeedbackInbox(user: UserDetails | null): boolean {
@@ -105,10 +121,12 @@ function NavBarFull() {
   const {data: portalRoot} = useGetPortalRootQuery(undefined, {
     skip: status !== "succeeded" || !scopes.includes(PORTAL_VIEW)
   })
-  const qaFolder = useQaFolder()
-  const active = useNavActive(qaFolder?.id)
+  const qaFolder = usePortalRootChild(QA_FOLDER_TITLE)
+  const standsFolder = usePortalRootChild(STANDS_SECTION)
+  const active = useNavActive(qaFolder?.id, standsFolder?.id)
   const catalogPath = portalRoot ? `/portal/folder/${portalRoot.id}` : "/portal"
   const qaPath = qaFolder ? `/portal/folder/${qaFolder.id}` : null
+  const standsPath = standsFolder ? `/portal/folder/${standsFolder.id}` : null
 
   if (status == "loading" || isLoading) {
     return <>{t("common.loading")}</>
@@ -141,6 +159,14 @@ function NavBarFull() {
             <Group wrap="nowrap" gap="xs">
               <IconBook2 />
               {t("portal.catalog_nav")}
+            </Group>
+          </Link>
+        )}
+        {scopes.includes(PORTAL_VIEW) && standsPath && (
+          <Link to={standsPath} className={active.stands ? "active" : undefined}>
+            <Group wrap="nowrap" gap="xs">
+              <IconPresentation />
+              {t("portal.stands_nav")}
             </Group>
           </Link>
         )}
@@ -246,10 +272,12 @@ function NavBarCollapsed() {
   const {data: portalRoot} = useGetPortalRootQuery(undefined, {
     skip: status !== "succeeded" || !scopes.includes(PORTAL_VIEW)
   })
-  const qaFolder = useQaFolder()
-  const active = useNavActive(qaFolder?.id)
+  const qaFolder = usePortalRootChild(QA_FOLDER_TITLE)
+  const standsFolder = usePortalRootChild(STANDS_SECTION)
+  const active = useNavActive(qaFolder?.id, standsFolder?.id)
   const catalogPath = portalRoot ? `/portal/folder/${portalRoot.id}` : "/portal"
   const qaPath = qaFolder ? `/portal/folder/${qaFolder.id}` : null
+  const standsPath = standsFolder ? `/portal/folder/${standsFolder.id}` : null
 
   if (status == "loading" || isLoading) {
     return <>{t("common.loading")}</>
@@ -280,6 +308,13 @@ function NavBarCollapsed() {
           >
             <Group>
               <IconBook2 />
+            </Group>
+          </Link>
+        )}
+        {scopes.includes(PORTAL_VIEW) && standsPath && (
+          <Link to={standsPath} className={active.stands ? "active" : undefined}>
+            <Group>
+              <IconPresentation />
             </Group>
           </Link>
         )}

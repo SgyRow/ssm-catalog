@@ -7,12 +7,16 @@ import {
   HideEmptyFolders,
   INFORMATION_FOLDER
 } from "@/features/msp/occupiedFolders"
+import {STANDS_SECTION} from "@/features/msp/standSection"
+
+const HIDDEN_FROM_CATALOG = [STANDS_SECTION]
 import {useGetMspByNodeQuery} from "@/features/msp/mspApiSlice"
 import {
   makePortalDocumentNavState,
   type PortalDocumentNavState
 } from "@/features/portal/portalNavState"
-import {COMMANDER_VIEW, NODE_UPDATE} from "@/scopes"
+import {COMMANDER_VIEW, NODE_CREATE, NODE_UPDATE, PORTAL_SECTION_CREATE} from "@/scopes"
+import StandMeasureSections from "@/features/portal/components/StandMeasureSections"
 import {selectCurrentUser} from "@/slices/currentUser"
 import type {BreadcrumbType, NodeType, UserDetails} from "@/types"
 import {formatNodeDisplayTitle} from "@/utils"
@@ -79,7 +83,7 @@ export default function PortalFolderPage() {
   )
 
   const {data, isLoading, error} = useGetPortalNodesQuery(
-    {parentId: parentId!, page_size: 100},
+    {parentId: parentId!, page_size: 500},
     {skip: !parentId}
   )
 
@@ -94,7 +98,19 @@ export default function PortalFolderPage() {
   const msp =
     mspData && parentId && mspData.node_id === parentId ? mspData : undefined
 
-  const catalogItems = data?.items ?? []
+  const catalogItems = useMemo(() => {
+    const items = data?.items ?? []
+    const withoutSection =
+      parentId === root?.id
+        ? items.filter(item => item.title !== STANDS_SECTION)
+        : items
+    if (folderMeta?.title === STANDS_SECTION) {
+      return [...withoutSection].sort((a, b) =>
+        a.title.localeCompare(b.title, "ru")
+      )
+    }
+    return withoutSection
+  }, [data?.items, parentId, root?.id, folderMeta?.title])
 
   const trail = useMemo(() => {
     const rootTitle = (id: string, title: string) =>
@@ -129,7 +145,14 @@ export default function PortalFolderPage() {
 
   const showCommanderLink = scopes.includes(COMMANDER_VIEW)
 
-  const showTree = root && documentNavState && portalFolderTreeOpen
+  const standsCrumb = trail.find(([, title]) => title === STANDS_SECTION)
+  const standsIdx = trail.findIndex(([, title]) => title === STANDS_SECTION)
+  const inStandMeasure = standsIdx >= 0 && standsIdx === trail.length - 2
+  const inStands = Boolean(standsCrumb)
+  const treeRootId = standsCrumb?.[0] ?? root?.id
+  const treeTitle = inStands ? STANDS_SECTION : t("portal.root_folder")
+
+  const showTree = root && treeRootId && documentNavState && portalFolderTreeOpen
 
   return (
     <Group
@@ -139,10 +162,11 @@ export default function PortalFolderPage() {
       p="md"
       className={classes.page}
     >
-      {showTree ? (
+      {showTree && treeRootId && documentNavState ? (
         <PortalFolderTree
-          portalRootId={root.id}
-          portalRootTitle={t("portal.root_folder")}
+          portalRootId={treeRootId}
+          portalRootTitle={treeTitle}
+          hiddenRootChildTitles={inStands ? undefined : HIDDEN_FROM_CATALOG}
           currentFolderId={parentId}
           height="100%"
           documentNavState={documentNavState}
@@ -223,6 +247,16 @@ export default function PortalFolderPage() {
               })}
             />
           </Paper>
+        ) : inStandMeasure ? (
+          <StandMeasureSections
+            items={catalogItems}
+            parentId={parentId}
+            canCreate={
+              scopes.includes(PORTAL_SECTION_CREATE) &&
+              scopes.includes(NODE_CREATE)
+            }
+            documentNavState={documentNavState}
+          />
         ) : (
           <HideEmptyFolders
             items={catalogItems}

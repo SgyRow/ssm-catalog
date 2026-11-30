@@ -183,7 +183,6 @@ async def test_create_msp_creates_default_folders(auth_api_client, db_session, u
 
     assert set(await _folder_titles(db_session, info_id)) == {
         "Бланки заявлений",
-        "На стенды",
         "Раздаточные материалы",
         "Видеоматериалы",
         "Методические пособия",

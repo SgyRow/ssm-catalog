@@ -66,6 +66,10 @@ export default function PostAuthRedirect() {
       return
     }
     authHandoffStarted.current = true
+    const path = window.location.pathname
+    if (path === "/login" || path.startsWith("/login/")) {
+      return
+    }
     if (usesNginxAuthGate()) {
       clearAuthCookie()
       // Full reload so nginx serves auth-server login (not this UI route).

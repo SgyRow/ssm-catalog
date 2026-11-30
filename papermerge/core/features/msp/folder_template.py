@@ -2,8 +2,11 @@
 
 Only informational materials are created as real folders:
 
-- "Информационные материалы" → "Бланки заявлений", "На стенды",
+- "Информационные материалы" → "Бланки заявлений",
   "Раздаточные материалы", "Видеоматериалы", "Методические пособия".
+
+Stand materials ("На стенды") live in a separate portal section
+"Оформление стендов", one folder per measure, not inside the measure.
 
 Normative acts are virtual (msp_normative_folders + links to the central
 registry) and are no longer mirrored as child folders of the measure.
@@ -26,6 +29,11 @@ FolderSpec: TypeAlias = tuple[str, list["FolderSpec"]]
 # Kept for UI matching of older measures that still have this physical folder.
 NORMATIVE_FOLDER = "Нормативные правовые документы"
 INFORMATION_FOLDER = "Информационные материалы"
+# Former child of informational materials. Kept so existing trees can be found
+# and moved into the stand section.
+STANDS_SOURCE_FOLDER = "На стенды"
+# Portal-root section: one child folder per measure, holding stand materials.
+STANDS_SECTION_FOLDER = "Оформление стендов"
 
 # Central registry at the portal root: real NPA documents live here.
 NORMATIVE_REGISTRY_FOLDER = "Нормативные правовые акты"
@@ -46,7 +54,6 @@ MSP_DEFAULT_FOLDERS: list[FolderSpec] = [
         INFORMATION_FOLDER,
         [
             ("Бланки заявлений", []),
-            ("На стенды", []),
             ("Раздаточные материалы", []),
             ("Видеоматериалы", []),
             ("Методические пособия", []),

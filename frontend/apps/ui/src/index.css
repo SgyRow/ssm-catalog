@@ -50,7 +50,7 @@ body {
 
 .navbar a {
   color: light-dark(var(--mantine-color-pmg-9), var(--mantine-color-pmg-2));
-  padding: 0.45rem 0.5rem;
+  padding: 0.35rem 0.5rem;
   text-decoration: none;
 }
 
@@ -92,5 +92,5 @@ a:not(.mantine-Menu-item):not(.mantine-Button-root):hover {
 .navbar > a.active:hover {
   background-color: var(--mantine-color-pmg-9);
   color: var(--mantine-color-white);
-  padding: 0.45rem 0.5rem;
+  padding: 0.35rem 0.5rem;
 }
