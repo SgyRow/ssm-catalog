@@ -49,6 +49,12 @@ export function usesNginxAuthGate(): boolean {
  */
 export function navigateToLogin(): void {
   clearAuthCookie()
+  const path = window.location.pathname
+  // /login is this same SPA in native dev. Reloading it after a failed
+  // /api/users/me spins the page forever.
+  if (path === "/login" || path.startsWith("/login/")) {
+    return
+  }
   window.location.replace("/login")
 }
 

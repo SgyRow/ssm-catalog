@@ -27,6 +27,7 @@ import {
   ERRORS_422_UNPROCESSABLE_CONTENT
 } from "@/cconstants"
 import {isSupportedFile, sortCommanderNodes} from "@/features/nodes/utils"
+import {STANDS_SECTION} from "@/features/msp/standSection"
 import {useGetPortalRootQuery} from "@/features/portal/portalApiSlice"
 import PortalFolderTree from "@/features/portal/components/PortalFolderTree"
 import {makePortalDocumentNavState} from "@/features/portal/portalNavState"
@@ -88,6 +89,18 @@ import NodesList from "./NodesList"
 import SupportedFilesInfoModal from "./SupportedFilesInfoModal"
 
 const REORDER_PAGE_SIZE = 1000
+const HIDDEN_PORTAL_ROOT_TITLES = [STANDS_SECTION]
+
+function hidePortalStandsSection(
+  items: NodeType[],
+  portalRootId: string | undefined,
+  folderId: string | null | undefined
+) {
+  if (!portalRootId || !folderId || !equalUUIDs(folderId, portalRootId)) {
+    return items
+  }
+  return items.filter(item => item.title !== STANDS_SECTION)
+}
 
 function moveNodeInList(
   items: NodeType[],
@@ -235,10 +248,11 @@ export default function Commander() {
       return
     }
     if (reorderBaselineRef.current.length === 0) {
-      reorderBaselineRef.current = data.items
-      setOrderedItems(data.items)
+      const items = hidePortalStandsSection(data.items, portalRoot?.id, currentNodeID)
+      reorderBaselineRef.current = items
+      setOrderedItems(items)
     }
-  }, [data?.items, reorderMode])
+  }, [data?.items, reorderMode, portalRoot?.id, currentNodeID])
 
   useEffect(() => {
     if (!draggingNodeId) {
@@ -505,7 +519,11 @@ export default function Commander() {
     setDraggingNodeId(nodeID)
   }
 
-  const visibleItems = reorderMode ? orderedItems : (data?.items ?? [])
+  const visibleItems = hidePortalStandsSection(
+    reorderMode ? orderedItems : (data?.items ?? []),
+    portalRoot?.id,
+    currentNodeID
+  )
 
   let commanderContent
 
@@ -562,6 +580,7 @@ export default function Commander() {
           <PortalFolderTree
             portalRootId={portalRoot.id}
             portalRootTitle={t("portal.root_folder")}
+            hiddenRootChildTitles={HIDDEN_PORTAL_ROOT_TITLES}
             currentFolderId={currentNodeID}
             height={folderTreeHeight}
             documentNavState={portalDocumentNavState}

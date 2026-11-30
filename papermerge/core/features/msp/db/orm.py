@@ -80,6 +80,10 @@ class Msp(Base):
     node_id: Mapped[UUID] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"), nullable=False, unique=True
     )
+    # Folder under "Оформление стендов" that holds this measure's stand files.
+    stand_folder_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("nodes.id", ondelete="SET NULL"), nullable=True
+    )
     msp_type_id: Mapped[UUID] = mapped_column(
         ForeignKey("msp_types.id", ondelete="RESTRICT"), nullable=False
     )
