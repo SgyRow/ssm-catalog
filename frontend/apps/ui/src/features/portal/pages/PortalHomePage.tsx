@@ -105,7 +105,7 @@ export default function PortalHomePage() {
   )
 
   const {data: feed} = useGetPortalFeedQuery(
-    {page: 1, page_size: NEWS_PREVIEW},
+    {page: 1, page_size: NEWS_PREVIEW, section: "active"},
     {skip: !canViewFeed}
   )
 

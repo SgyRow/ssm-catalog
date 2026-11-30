@@ -37,6 +37,32 @@ class PortalNews(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    # NULL means the post stays on the live feed (legacy rows). A timestamp
+    # in the past moves the post into the archive automatically.
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+class PortalNewsUserPin(Base):
+    """A viewer's private pin. Visible only in that user's feed."""
+
+    __tablename__ = "portal_news_user_pins"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    news_id: Mapped[UUID] = mapped_column(
+        ForeignKey("portal_news.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        insert_default=func.now(),
+        nullable=False,
+    )
 
 
 class PortalNewsAttachment(Base):

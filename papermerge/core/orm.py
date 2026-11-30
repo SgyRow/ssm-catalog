@@ -7,7 +7,12 @@ from .features.groups.db.orm import Group
 from .features.roles.db.orm import Role, Permission, roles_permissions_association
 from .features.document_types.db.orm import DocumentType, DocumentTypeCustomField
 from .features.shared_nodes.db.orm import SharedNode
-from .features.portal.db.orm import PortalNews, PortalNewsAttachment, PortalSettings
+from .features.portal.db.orm import (
+    PortalNews,
+    PortalNewsAttachment,
+    PortalNewsUserPin,
+    PortalSettings,
+)
 from .features.citizen_categories.db.orm import CitizenCategory, CitizenCategoryFolder
 from .features.nodes.db.visibility_orm import NodeVisibility, NodeVisibilityRole
 from .features.library_ts.db.settings_orm import LibrarySettings
@@ -36,6 +41,7 @@ __all__ = [
     'SharedNode',
     'PortalNews',
     'PortalNewsAttachment',
+    'PortalNewsUserPin',
     'PortalSettings',
     'NodeVisibility',
     'NodeVisibilityRole',

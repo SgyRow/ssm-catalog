@@ -1,4 +1,4 @@
-from typing import Annotated, Union
+from typing import Annotated, Literal, Union
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, Security
@@ -98,10 +98,12 @@ async def get_portal_feed_categories(
         schema.User, Security(get_current_user, scopes=[scopes.PORTAL_FEED_VIEW])
     ],
     db_session: AsyncSession = Depends(get_db),
+    section: Literal["active", "archive", "pinned"] = Query("active"),
 ) -> list[str]:
-    """Distinct news categories currently in use."""
-    _ = user
-    categories = await portal_dbapi.list_portal_news_categories(db_session)
+    """Distinct news categories in the requested feed section."""
+    categories = await portal_dbapi.list_portal_news_categories(
+        db_session, section=section, user_id=user.id
+    )
     await db_session.commit()
     return categories
 
@@ -115,14 +117,24 @@ async def get_portal_feed(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     category: str | None = Query(default=None, max_length=120),
+    section: Literal["active", "archive", "pinned"] = Query("active"),
+    order: Literal["default", "personal"] = Query("default"),
 ) -> PaginatedResponse[portal_schema.PortalNewsOut]:
-    """News feed for the legal portal (editorial posts).
+    """News feed for the legal portal.
 
+    ``active`` is what the homepage shows. ``archive`` is every post whose
+    placement deadline has passed (visible to anyone who can read the feed).
+    ``pinned`` is the caller's private pins, including archived posts.
     """
-    _ = user
     cat = category.strip() if category else None
     rows, total = await portal_dbapi.list_portal_news(
-        db_session, page=page, page_size=page_size, category=cat or None
+        db_session,
+        page=page,
+        page_size=page_size,
+        category=cat or None,
+        section=section,
+        user_id=user.id,
+        prefer_user_pins=order == "personal",
     )
     await db_session.commit()
     num_pages = max(1, (total + page_size - 1) // page_size) if total else 1
@@ -160,6 +172,7 @@ async def create_portal_feed_item(
         attachment_node_ids=attachment_ids,
         category=payload.category,
         is_pinned=payload.is_pinned,
+        expires_at=payload.expires_at,
     )
     await lib_ts_api.add_audit(
         db_session,
@@ -213,6 +226,9 @@ async def update_portal_feed_item(
         category=payload.category,
         update_category="category" in payload.model_fields_set,
         is_pinned=payload.is_pinned,
+        expires_at=payload.expires_at,
+        update_expires_at="expires_at" in payload.model_fields_set,
+        viewer_id=user.id,
     )
     if row is None:
         raise exc.HTTP404NotFound()
@@ -223,6 +239,28 @@ async def update_portal_feed_item(
         resource_type="portal_news",
         resource_id=news_id,
     )
+    await db_session.commit()
+    return portal_schema.PortalNewsOut(**row)
+
+
+@router.put("/feed/{news_id}/pin", response_model=portal_schema.PortalNewsOut)
+async def set_portal_feed_pin(
+    news_id: UUID,
+    payload: portal_schema.PortalNewsPinIn,
+    user: Annotated[
+        schema.User, Security(get_current_user, scopes=[scopes.PORTAL_FEED_VIEW])
+    ],
+    db_session: AsyncSession = Depends(get_db),
+) -> portal_schema.PortalNewsOut:
+    """Pin or unpin a news post for the current user only."""
+    row = await portal_dbapi.set_portal_news_user_pin(
+        db_session,
+        news_id=news_id,
+        user_id=user.id,
+        pinned=payload.pinned,
+    )
+    if row is None:
+        raise exc.HTTP404NotFound()
     await db_session.commit()
     return portal_schema.PortalNewsOut(**row)
 

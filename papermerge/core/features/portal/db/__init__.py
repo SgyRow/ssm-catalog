@@ -1,3 +1,13 @@
-from papermerge.core.features.portal.db.orm import PortalNews, PortalNewsAttachment, PortalSettings
+from papermerge.core.features.portal.db.orm import (
+    PortalNews,
+    PortalNewsAttachment,
+    PortalNewsUserPin,
+    PortalSettings,
+)
 
-__all__ = ["PortalNews", "PortalNewsAttachment", "PortalSettings"]
+__all__ = [
+    "PortalNews",
+    "PortalNewsAttachment",
+    "PortalNewsUserPin",
+    "PortalSettings",
+]

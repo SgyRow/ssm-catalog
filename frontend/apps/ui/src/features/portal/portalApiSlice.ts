@@ -12,12 +12,17 @@ export type PortalNewsAttachment = {
   ctype: string
 }
 
+export type PortalFeedSection = "active" | "archive" | "pinned"
+
 export type PortalNewsItem = {
   id: string
   title: string
   body: string
   category: string | null
   is_pinned: boolean
+  pinned_by_me: boolean
+  is_archived: boolean
+  expires_at: string | null
   created_at: string
   updated_at: string
   author_id: string | null
@@ -72,12 +77,26 @@ const injected = apiSlice.injectEndpoints({
     }),
     getPortalFeed: builder.query<
       Paginated<PortalNewsItem>,
-      {page?: number; page_size?: number; category?: string}
+      {
+        page?: number
+        page_size?: number
+        category?: string
+        section?: PortalFeedSection
+        order?: "default" | "personal"
+      }
     >({
-      query: ({page = 1, page_size = 50, category} = {}) => {
+      query: ({
+        page = 1,
+        page_size = 50,
+        category,
+        section = "active",
+        order = "default"
+      } = {}) => {
         const sp = new URLSearchParams({
           page: String(page),
-          page_size: String(page_size)
+          page_size: String(page_size),
+          section,
+          order
         })
         if (category) {
           sp.set("category", category)
@@ -86,8 +105,9 @@ const injected = apiSlice.injectEndpoints({
       },
       providesTags: [{type: "PortalFeed", id: "LIST"}]
     }),
-    getPortalFeedCategories: builder.query<string[], void>({
-      query: () => "/portal/feed/categories",
+    getPortalFeedCategories: builder.query<string[], {section?: PortalFeedSection}>({
+      query: ({section = "active"} = {}) =>
+        `/portal/feed/categories?section=${section}`,
       providesTags: [{type: "PortalFeed", id: "CATEGORIES"}]
     }),
     createPortalNews: builder.mutation<
@@ -97,6 +117,7 @@ const injected = apiSlice.injectEndpoints({
         body: string
         category?: string | null
         is_pinned?: boolean
+        expires_at: string
         attachment_node_ids: string[]
       }
     >({
@@ -118,6 +139,7 @@ const injected = apiSlice.injectEndpoints({
         body?: string
         category?: string | null
         is_pinned?: boolean
+        expires_at?: string | null
         attachment_node_ids?: string[]
       }
     >({
@@ -130,6 +152,17 @@ const injected = apiSlice.injectEndpoints({
         {type: "PortalFeed", id: "LIST"},
         {type: "PortalFeed", id: "CATEGORIES"}
       ]
+    }),
+    setPortalNewsPin: builder.mutation<
+      PortalNewsItem,
+      {id: string; pinned: boolean}
+    >({
+      query: ({id, pinned}) => ({
+        url: `/portal/feed/${id}/pin`,
+        method: "PUT",
+        body: {pinned}
+      }),
+      invalidatesTags: [{type: "PortalFeed", id: "LIST"}]
     }),
     deletePortalNews: builder.mutation<void, string>({
       query: id => ({
@@ -152,5 +185,6 @@ export const {
   useGetPortalFeedCategoriesQuery,
   useCreatePortalNewsMutation,
   useUpdatePortalNewsMutation,
+  useSetPortalNewsPinMutation,
   useDeletePortalNewsMutation
 } = injected

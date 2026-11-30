@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import typer
@@ -51,11 +52,17 @@ async def portal_init():
 
 @news_app.command("ls")
 @async_command
-async def news_ls(page: int = 1, page_size: int = 20):
+async def news_ls(
+    page: int = 1,
+    page_size: int = 20,
+    section: str = typer.Option(
+        "active", help="active, archive, or pinned (pinned needs --user)"
+    ),
+):
     """List portal news posts, newest first."""
     async with AsyncSessionLocal() as db_session:
         items, total = await portal_dbapi.list_portal_news(
-            db_session, page=page, page_size=page_size
+            db_session, page=page, page_size=page_size, section=section
         )
 
     table = Table(title=f"Portal news (total: {total})")
@@ -85,9 +92,13 @@ async def news_add(
     attachment: list[UUID] | None = typer.Option(
         None, "--attachment", help="Node ID of an attachment document (repeatable)"
     ),
+    days: int = typer.Option(
+        30, min=1, help="How many days the post stays on the live feed"
+    ),
 ):
     """Create a portal news post."""
     post_body = resolve_body(body, body_file, console)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=days)
     async with AsyncSessionLocal() as db_session:
         author_user = await get_user_by_username(db_session, author)
         if author_user is None:
@@ -102,6 +113,7 @@ async def news_add(
                 attachment_node_ids=list(attachment or []),
                 category=None,
                 is_pinned=False,
+                expires_at=expires_at,
             )
         except Exception as e:
             await db_session.rollback()
