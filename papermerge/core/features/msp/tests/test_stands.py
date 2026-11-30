@@ -79,6 +79,14 @@ async def test_stand_files_move_into_measure_folder(
     assert section is not None
     assert section.title == STANDS_SECTION_FOLDER
     assert section.parent_id == root_id
+    from papermerge.core.features.nodes.db.visibility_orm import (
+        NodeAccessLevel,
+        NodeVisibility,
+    )
+
+    section_access = await db_session.get(NodeVisibility, section.id)
+    assert section_access is not None
+    assert section_access.access_level == NodeAccessLevel.public
 
     moved = await db_session.get(nodes_orm.Node, doc.id)
     assert moved is not None
