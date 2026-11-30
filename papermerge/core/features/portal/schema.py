@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -27,6 +27,9 @@ class PortalNewsOut(BaseModel):
     body: str
     category: str | None = None
     is_pinned: bool = False
+    pinned_by_me: bool = False
+    is_archived: bool = False
+    expires_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     author_id: UUID | None = None
@@ -41,6 +44,7 @@ class PortalNewsCreateIn(BaseModel):
     body: str = Field(default="", max_length=50000)
     category: str | None = Field(default=None, max_length=120)
     is_pinned: bool = False
+    expires_at: datetime
     attachment_node_ids: list[UUID] = Field(default_factory=list, max_length=30)
 
     @field_validator("title")
@@ -59,12 +63,22 @@ class PortalNewsCreateIn(BaseModel):
         s = v.strip()
         return s or None
 
+    @field_validator("expires_at")
+    @classmethod
+    def expires_in_the_future(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=timezone.utc)
+        if v <= datetime.now(timezone.utc):
+            raise ValueError("expires_at must be in the future")
+        return v
+
 
 class PortalNewsUpdateIn(BaseModel):
     title: str | None = Field(None, max_length=500)
     body: str | None = Field(None, max_length=50000)
     category: str | None = Field(None, max_length=120)
     is_pinned: bool | None = None
+    expires_at: datetime | None = None
     attachment_node_ids: list[UUID] | None = Field(None, max_length=30)
 
     @model_validator(mode="after")
@@ -74,13 +88,22 @@ class PortalNewsUpdateIn(BaseModel):
             and self.body is None
             and self.category is None
             and self.is_pinned is None
+            and self.expires_at is None
+            and "expires_at" not in self.model_fields_set
             and self.attachment_node_ids is None
         ):
             raise ValueError(
                 "at least one of title, body, category, is_pinned, "
-                "attachment_node_ids is required"
+                "expires_at, attachment_node_ids is required"
             )
         return self
+
+    @field_validator("expires_at")
+    @classmethod
+    def expires_aware(cls, v: datetime | None) -> datetime | None:
+        if v is None or v.tzinfo is not None:
+            return v
+        return v.replace(tzinfo=timezone.utc)
 
     @field_validator("title")
     @classmethod
@@ -98,3 +121,7 @@ class PortalNewsUpdateIn(BaseModel):
         if v is None:
             return None
         return v.strip()
+
+
+class PortalNewsPinIn(BaseModel):
+    pinned: bool

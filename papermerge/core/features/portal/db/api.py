@@ -1,8 +1,9 @@
 import logging
 import uuid
+from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import and_, delete, desc, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from papermerge.core import orm
@@ -227,11 +228,36 @@ async def _replace_news_attachments(
         )
 
 
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def is_news_archived(expires_at: datetime | None, *, now: datetime | None = None) -> bool:
+    """A post is archived once its placement deadline has passed."""
+    if expires_at is None:
+        return False
+    moment = now or datetime.now(timezone.utc)
+    return _as_utc(expires_at) <= moment
+
+
+def _section_filter(section: str):
+    """active = still on the live feed; archive = deadline has passed."""
+    deadline = portal_orm.PortalNews.expires_at
+    if section == "archive":
+        return and_(deadline.is_not(None), deadline <= func.now())
+    if section == "active":
+        return or_(deadline.is_(None), deadline > func.now())
+    return None
+
+
 def _news_dict(
     news: portal_orm.PortalNews,
     *,
     author_username: str,
     attachments: list,
+    pinned_by_me: bool = False,
 ) -> dict:
     return {
         "id": news.id,
@@ -239,6 +265,9 @@ def _news_dict(
         "body": news.body,
         "category": news.category,
         "is_pinned": bool(news.is_pinned),
+        "pinned_by_me": pinned_by_me,
+        "is_archived": is_news_archived(news.expires_at),
+        "expires_at": news.expires_at,
         "created_at": news.created_at,
         "updated_at": news.updated_at,
         "author_id": news.author_id,
@@ -247,16 +276,34 @@ def _news_dict(
     }
 
 
-async def list_portal_news_categories(db_session: AsyncSession) -> list[str]:
-    stmt = (
-        select(portal_orm.PortalNews.category)
-        .where(
-            portal_orm.PortalNews.category.isnot(None),
-            portal_orm.PortalNews.category != "",
-        )
-        .distinct()
-        .order_by(portal_orm.PortalNews.category)
+def _pin_join(user_id: UUID):
+    return and_(
+        portal_orm.PortalNewsUserPin.news_id == portal_orm.PortalNews.id,
+        portal_orm.PortalNewsUserPin.user_id == user_id,
     )
+
+
+async def list_portal_news_categories(
+    db_session: AsyncSession,
+    *,
+    section: str = "active",
+    user_id: UUID | None = None,
+) -> list[str]:
+    filters = [
+        portal_orm.PortalNews.category.isnot(None),
+        portal_orm.PortalNews.category != "",
+    ]
+    section_filter = _section_filter(section)
+    if section_filter is not None:
+        filters.append(section_filter)
+    stmt = select(portal_orm.PortalNews.category).distinct()
+    if section == "pinned":
+        if user_id is None:
+            return []
+        stmt = stmt.join(
+            portal_orm.PortalNewsUserPin, _pin_join(user_id)
+        )
+    stmt = stmt.where(*filters).order_by(portal_orm.PortalNews.category)
     return [row[0] for row in (await db_session.execute(stmt)).all() if row[0]]
 
 
@@ -266,44 +313,76 @@ async def list_portal_news(
     page: int,
     page_size: int,
     category: str | None = None,
+    section: str = "active",
+    user_id: UUID | None = None,
+    prefer_user_pins: bool = False,
 ) -> tuple[list[dict], int]:
-    """Paginated portal news posts: pinned first, then newest."""
+    """Paginated portal news.
+
+    ``section`` is ``active`` (still on the homepage), ``archive`` (deadline
+    passed) or ``pinned`` (the viewer's private pins, including archived
+    posts). Editorial pins stay global; personal pins never leak to other
+    users.
+    """
     filters = []
     if category:
         filters.append(portal_orm.PortalNews.category == category)
+    section_filter = _section_filter(section)
+    if section_filter is not None:
+        filters.append(section_filter)
 
+    pin = portal_orm.PortalNewsUserPin
     count_stmt = select(func.count()).select_from(portal_orm.PortalNews)
+    if section == "pinned" and user_id is not None:
+        count_stmt = count_stmt.join(pin, _pin_join(user_id))
+    elif section == "pinned":
+        return [], 0
     if filters:
         count_stmt = count_stmt.where(*filters)
     total = int((await db_session.scalar(count_stmt)) or 0)
     offset = (page - 1) * page_size
-    stmt = (
-        select(
-            portal_orm.PortalNews,
-            orm.User.username,
-            orm.User.first_name,
-            orm.User.last_name,
-        )
-        .outerjoin(orm.User, orm.User.id == portal_orm.PortalNews.author_id)
-        .order_by(
+
+    personal_first = bool(user_id) and prefer_user_pins and section != "pinned"
+    pin_column = pin.user_id if user_id is not None else literal(None)
+    stmt = select(
+        portal_orm.PortalNews,
+        orm.User.username,
+        orm.User.first_name,
+        orm.User.last_name,
+        pin_column,
+    ).outerjoin(orm.User, orm.User.id == portal_orm.PortalNews.author_id)
+    if user_id is not None and section == "pinned":
+        stmt = stmt.join(pin, _pin_join(user_id))
+    elif user_id is not None:
+        stmt = stmt.outerjoin(pin, _pin_join(user_id))
+
+    if section == "pinned":
+        order = [pin.created_at.desc(), portal_orm.PortalNews.created_at.desc()]
+    elif personal_first:
+        order = [
+            desc(pin.user_id.is_not(None)),
             desc(portal_orm.PortalNews.is_pinned),
             portal_orm.PortalNews.created_at.desc(),
-        )
-        .offset(offset)
-        .limit(page_size)
-    )
+        ]
+    else:
+        order = [
+            desc(portal_orm.PortalNews.is_pinned),
+            portal_orm.PortalNews.created_at.desc(),
+        ]
+    stmt = stmt.order_by(*order).offset(offset).limit(page_size)
     if filters:
         stmt = stmt.where(*filters)
     rows = (await db_session.execute(stmt)).all()
-    news_ids = [news.id for news, _username, _first, _last in rows]
+    news_ids = [news.id for news, _username, _first, _last, _pin_user in rows]
     att_map = await _attachments_by_news_ids(db_session, news_ids)
     out: list[dict] = []
-    for news, username, first_name, last_name in rows:
+    for news, username, first_name, last_name, pin_user in rows:
         out.append(
             _news_dict(
                 news,
                 author_username=_author_label(username, first_name, last_name),
                 attachments=att_map.get(news.id, []),
+                pinned_by_me=pin_user is not None,
             )
         )
     return out, total
@@ -318,6 +397,7 @@ async def create_portal_news(
     attachment_node_ids: list[UUID],
     category: str | None = None,
     is_pinned: bool = False,
+    expires_at: datetime | None = None,
 ) -> dict:
     row = portal_orm.PortalNews(
         title=title,
@@ -325,6 +405,7 @@ async def create_portal_news(
         author_id=user_id,
         category=category,
         is_pinned=is_pinned,
+        expires_at=_as_utc(expires_at) if expires_at is not None else None,
     )
     db_session.add(row)
     await db_session.flush()
@@ -349,6 +430,9 @@ async def update_portal_news(
     category: str | None = None,
     update_category: bool = False,
     is_pinned: bool | None = None,
+    expires_at: datetime | None = None,
+    update_expires_at: bool = False,
+    viewer_id: UUID | None = None,
 ) -> dict | None:
     stmt = select(portal_orm.PortalNews).where(portal_orm.PortalNews.id == news_id)
     row = (await db_session.scalars(stmt)).one_or_none()
@@ -362,6 +446,8 @@ async def update_portal_news(
         row.category = category.strip() if category else None
     if is_pinned is not None:
         row.is_pinned = is_pinned
+    if update_expires_at:
+        row.expires_at = _as_utc(expires_at) if expires_at is not None else None
     if replace_attachments and attachment_node_ids is not None:
         await _replace_news_attachments(db_session, news_id, attachment_node_ids)
     await db_session.flush()
@@ -373,6 +459,56 @@ async def update_portal_news(
         row,
         author_username=await _author_label_by_id(db_session, row.author_id),
         attachments=att_map.get(row.id, []),
+        pinned_by_me=await _is_pinned_by(db_session, row.id, viewer_id),
+    )
+
+
+async def _is_pinned_by(
+    db_session: AsyncSession, news_id: UUID, user_id: UUID | None
+) -> bool:
+    if user_id is None:
+        return False
+    stmt = select(portal_orm.PortalNewsUserPin.user_id).where(
+        portal_orm.PortalNewsUserPin.news_id == news_id,
+        portal_orm.PortalNewsUserPin.user_id == user_id,
+    )
+    return (await db_session.scalar(stmt)) is not None
+
+
+async def set_portal_news_user_pin(
+    db_session: AsyncSession,
+    *,
+    news_id: UUID,
+    user_id: UUID,
+    pinned: bool,
+) -> dict | None:
+    """Pin or unpin a post for one user. Other users are unaffected."""
+    stmt = select(portal_orm.PortalNews).where(portal_orm.PortalNews.id == news_id)
+    row = (await db_session.scalars(stmt)).one_or_none()
+    if row is None:
+        return None
+    existing = (
+        await db_session.scalars(
+            select(portal_orm.PortalNewsUserPin).where(
+                portal_orm.PortalNewsUserPin.news_id == news_id,
+                portal_orm.PortalNewsUserPin.user_id == user_id,
+            )
+        )
+    ).one_or_none()
+    if pinned and existing is None:
+        db_session.add(
+            portal_orm.PortalNewsUserPin(news_id=news_id, user_id=user_id)
+        )
+    elif not pinned and existing is not None:
+        await db_session.delete(existing)
+    await db_session.flush()
+    await db_session.refresh(row)
+    att_map = await _attachments_by_news_ids(db_session, [row.id])
+    return _news_dict(
+        row,
+        author_username=await _author_label_by_id(db_session, row.author_id),
+        attachments=att_map.get(row.id, []),
+        pinned_by_me=pinned,
     )
 
 

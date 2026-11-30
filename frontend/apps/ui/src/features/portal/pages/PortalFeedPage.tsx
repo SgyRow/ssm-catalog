@@ -7,7 +7,9 @@ import {
   useGetPortalFeedCategoriesQuery,
   useGetPortalFeedQuery,
   useGetPortalRootQuery,
+  useSetPortalNewsPinMutation,
   useUpdatePortalNewsMutation,
+  type PortalFeedSection,
   type PortalNewsItem
 } from "@/features/portal/portalApiSlice"
 import {makePortalDocumentNavState} from "@/features/portal/portalNavState"
@@ -28,6 +30,7 @@ import {
   Modal,
   Pagination,
   Paper,
+  SegmentedControl,
   Stack,
   Switch,
   Text,
@@ -36,9 +39,12 @@ import {
   Title,
   Tooltip
 } from "@mantine/core"
+import {DatePickerInput, type DateValue} from "@mantine/dates"
 import {useDisclosure} from "@mantine/hooks"
 import {notifications} from "@mantine/notifications"
 import {
+  IconBookmark,
+  IconBookmarkFilled,
   IconEdit,
   IconNews,
   IconPaperclip,
@@ -53,6 +59,39 @@ import {Link} from "react-router-dom"
 import {useTranslation} from "react-i18next"
 
 import classes from "@/components/ViewportPage.module.css"
+
+const PLACEMENT_PRESETS = [7, 30, 90, 365]
+
+function asDate(value: DateValue): Date | null {
+  if (!value) {
+    return null
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number)
+    return new Date(year, month - 1, day)
+  }
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function endOfLocalDay(day: Date): Date {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59)
+}
+
+function presetExpiry(days: number): Date {
+  const day = new Date()
+  day.setDate(day.getDate() + days)
+  return endOfLocalDay(day)
+}
+
+function toDayValue(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${date.getFullYear()}-${month}-${day}`
+}
 
 export default function PortalFeedPage() {
   const {t} = useTranslation()
@@ -72,6 +111,7 @@ export default function PortalFeedPage() {
   )
 
   const [page, setPage] = useState(1)
+  const [section, setSection] = useState<PortalFeedSection>("active")
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
   const pageSize = 15
 
@@ -79,16 +119,20 @@ export default function PortalFeedPage() {
     {
       page,
       page_size: pageSize,
-      category: categoryFilter ?? undefined
+      category: categoryFilter ?? undefined,
+      section,
+      order: "personal"
     },
     {skip: !canView}
   )
-  const {data: categories} = useGetPortalFeedCategoriesQuery(undefined, {
-    skip: !canView
-  })
+  const {data: categories} = useGetPortalFeedCategoriesQuery(
+    {section},
+    {skip: !canView}
+  )
 
   const [createNews, {isLoading: creating}] = useCreatePortalNewsMutation()
   const [updateNews, {isLoading: updating}] = useUpdatePortalNewsMutation()
+  const [setMyPin] = useSetPortalNewsPinMutation()
   const [deleteNews, {isLoading: isDeleting}] = useDeletePortalNewsMutation()
 
   const [editorOpen, editorHandlers] = useDisclosure(false)
@@ -98,6 +142,10 @@ export default function PortalFeedPage() {
   const [formBody, setFormBody] = useState("")
   const [formCategory, setFormCategory] = useState("")
   const [formPinned, setFormPinned] = useState(false)
+  const [formExpires, setFormExpires] = useState<DateValue>(
+    toDayValue(presetExpiry(30))
+  )
+  const [archiveNowAt, setArchiveNowAt] = useState<Date | null>(null)
   const [attachmentPick, setAttachmentPick] = useState<AttachmentPick[]>([])
 
   const [deleteTarget, setDeleteTarget] = useState<PortalNewsItem | null>(null)
@@ -108,6 +156,8 @@ export default function PortalFeedPage() {
     setFormBody("")
     setFormCategory("")
     setFormPinned(false)
+    setFormExpires(toDayValue(presetExpiry(30)))
+    setArchiveNowAt(null)
     setAttachmentPick([])
     editorHandlers.open()
   }
@@ -118,6 +168,10 @@ export default function PortalFeedPage() {
     setFormBody(item.body)
     setFormCategory(item.category ?? "")
     setFormPinned(Boolean(item.is_pinned))
+    setFormExpires(
+      item.expires_at ? toDayValue(new Date(item.expires_at)) : null
+    )
+    setArchiveNowAt(null)
     setAttachmentPick(
       (item.attachments ?? []).map(a => ({
         node_id: a.node_id,
@@ -137,25 +191,49 @@ export default function PortalFeedPage() {
     if (!title) {
       return
     }
+    const expiresDate = archiveNowAt
+      ? archiveNowAt
+      : (() => {
+          const day = asDate(formExpires)
+          return day ? endOfLocalDay(day) : null
+        })()
+    if (!expiresDate || Number.isNaN(expiresDate.getTime())) {
+      notifications.show({
+        title: t("portal.news_expires_required"),
+        color: "red"
+      })
+      return
+    }
     const ids = attachmentPick.map(a => a.node_id)
     const category = formCategory.trim() || null
-    if (editing) {
-      await updateNews({
-        id: editing.id,
-        title,
-        body: formBody,
-        category,
-        is_pinned: formPinned,
-        attachment_node_ids: ids
-      }).unwrap()
-    } else {
-      await createNews({
-        title,
-        body: formBody,
-        category,
-        is_pinned: formPinned,
-        attachment_node_ids: ids
-      }).unwrap()
+    const expires_at = expiresDate.toISOString()
+    try {
+      if (editing) {
+        await updateNews({
+          id: editing.id,
+          title,
+          body: formBody,
+          category,
+          is_pinned: formPinned,
+          expires_at,
+          attachment_node_ids: ids
+        }).unwrap()
+      } else {
+        await createNews({
+          title,
+          body: formBody,
+          category,
+          is_pinned: formPinned,
+          expires_at,
+          attachment_node_ids: ids
+        }).unwrap()
+      }
+    } catch {
+      notifications.show({
+        title: t("portal.news_save_error"),
+        color: "red"
+      })
+      return
     }
     closeEditor()
     void refetch()
@@ -183,6 +261,24 @@ export default function PortalFeedPage() {
         color: "red"
       })
     }
+  }
+
+  const handleToggleMyPin = async (item: PortalNewsItem) => {
+    try {
+      await setMyPin({id: item.id, pinned: !item.pinned_by_me}).unwrap()
+      void refetch()
+    } catch {
+      notifications.show({
+        title: t("portal.news_pin_error"),
+        color: "red"
+      })
+    }
+  }
+
+  const onSection = (value: string) => {
+    setSection(value as PortalFeedSection)
+    setCategoryFilter(null)
+    setPage(1)
   }
 
   const onCategoryChip = (value: string | null) => {
@@ -229,6 +325,15 @@ export default function PortalFeedPage() {
             </Button>
           ) : null}
         </Group>
+        <SegmentedControl
+          mt="md"
+          value={section}
+          onChange={onSection}
+          data={[
+            {value: "active", label: t("portal.news_section_active")},
+            {value: "archive", label: t("portal.news_section_archive")}
+          ]}
+        />
         {(categories ?? []).length > 0 ? (
           <Group gap="xs" mt="md" wrap="wrap">
             <Chip
@@ -256,7 +361,13 @@ export default function PortalFeedPage() {
 
       {rows.length === 0 ? (
         <Paper withBorder p="lg">
-          <Text c="dimmed">{t("portal.feed_empty")}</Text>
+          <Text c="dimmed">
+            {t(
+              section === "archive"
+                ? "portal.feed_archive_empty"
+                : "portal.feed_empty"
+            )}
+          </Text>
         </Paper>
       ) : (
         <Stack gap="md">
@@ -271,7 +382,21 @@ export default function PortalFeedPage() {
                         variant="light"
                         leftSection={<IconPin size={12} />}
                       >
-                        {t("portal.news_pinned")}
+                        {t("portal.news_pinned_global")}
+                      </Badge>
+                    ) : null}
+                    {item.pinned_by_me ? (
+                      <Badge
+                        variant="light"
+                        color="yellow"
+                        leftSection={<IconBookmark size={12} />}
+                      >
+                        {t("portal.news_pinned_mine")}
+                      </Badge>
+                    ) : null}
+                    {item.is_archived ? (
+                      <Badge variant="outline" color="gray">
+                        {t("portal.news_archived_badge")}
                       </Badge>
                     ) : null}
                     {item.category ? (
@@ -283,6 +408,14 @@ export default function PortalFeedPage() {
                     {item.author_username
                       ? ` · ${t("portal.feed_author")}: ${item.author_username}`
                       : null}
+                    {item.expires_at
+                      ? ` · ${t(
+                          item.is_archived
+                            ? "portal.news_expired"
+                            : "portal.news_until",
+                          {date: formatApiDateTime(item.expires_at)}
+                        )}`
+                      : ` · ${t("portal.news_no_expiry")}`}
                   </Text>
                   <Text size="sm" style={{whiteSpace: "pre-wrap"}}>
                     {item.body || "—"}
@@ -314,21 +447,46 @@ export default function PortalFeedPage() {
                     </Stack>
                   ) : null}
                 </Stack>
+                <Group gap="xs" wrap="nowrap">
+                    <Tooltip
+                      label={
+                        item.pinned_by_me
+                          ? t("portal.news_unpin_mine")
+                          : t("portal.news_pin_mine")
+                      }
+                    >
+                      <ActionIcon
+                        variant={item.pinned_by_me ? "filled" : "default"}
+                        color={item.pinned_by_me ? "yellow" : undefined}
+                        aria-label={
+                          item.pinned_by_me
+                            ? t("portal.news_unpin_mine")
+                            : t("portal.news_pin_mine")
+                        }
+                        onClick={() => void handleToggleMyPin(item)}
+                      >
+                        {item.pinned_by_me ? (
+                          <IconBookmarkFilled size={16} />
+                        ) : (
+                          <IconBookmark size={16} />
+                        )}
+                      </ActionIcon>
+                    </Tooltip>
                 {canManage ? (
-                  <Group gap="xs" wrap="nowrap">
+                  <>
                     <Tooltip
                       label={
                         item.is_pinned
-                          ? t("portal.news_unpin")
-                          : t("portal.news_pin")
+                          ? t("portal.news_unpin_global")
+                          : t("portal.news_pin_global")
                       }
                     >
                       <ActionIcon
                         variant={item.is_pinned ? "filled" : "default"}
                         aria-label={
                           item.is_pinned
-                            ? t("portal.news_unpin")
-                            : t("portal.news_pin")
+                            ? t("portal.news_unpin_global")
+                            : t("portal.news_pin_global")
                         }
                         onClick={() => void handleTogglePin(item)}
                       >
@@ -357,8 +515,9 @@ export default function PortalFeedPage() {
                     >
                       {t("common.delete")}
                     </Button>
-                  </Group>
+                  </>
                 ) : null}
+                </Group>
               </Group>
             </Paper>
           ))}
@@ -394,8 +553,48 @@ export default function PortalFeedPage() {
             value={formCategory}
             onChange={setFormCategory}
           />
+          <DatePickerInput
+            label={t("portal.news_expires")}
+            description={t("portal.news_expires_hint")}
+            value={formExpires}
+            onChange={value => {
+              setArchiveNowAt(null)
+              setFormExpires(value)
+            }}
+            required
+            clearable={false}
+          />
+          <Group gap="xs">
+            {PLACEMENT_PRESETS.map(days => (
+              <Button
+                key={days}
+                variant="default"
+                size="compact-sm"
+                onClick={() => {
+                  setArchiveNowAt(null)
+                  setFormExpires(toDayValue(presetExpiry(days)))
+                }}
+              >
+                {t("portal.news_preset_days", {count: days})}
+              </Button>
+            ))}
+            {editing ? (
+              <Button
+                variant="light"
+                color="gray"
+                size="compact-sm"
+                onClick={() => {
+                  const past = new Date(Date.now() - 60_000)
+                  setArchiveNowAt(past)
+                  setFormExpires(toDayValue(past))
+                }}
+              >
+                {t("portal.news_archive_now")}
+              </Button>
+            ) : null}
+          </Group>
           <Switch
-            label={t("portal.news_pin")}
+            label={t("portal.news_pin_global")}
             checked={formPinned}
             onChange={e => setFormPinned(e.currentTarget.checked)}
           />
