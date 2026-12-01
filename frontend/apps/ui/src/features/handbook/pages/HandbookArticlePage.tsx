@@ -8,7 +8,7 @@ import {
   useReplaceHandbookDocumentMutation,
   useUpdateHandbookArticleMutation
 } from "@/features/handbook/handbookApiSlice"
-import {normalizeRichHtml} from "@/features/msp/sanitizePaste"
+import {MspRichTextView} from "@/features/msp/MspRichText"
 import PublicDocumentPreviewBody from "@/features/public/components/PublicDocumentPreviewBody"
 import {PORTAL_FEED_MANAGE} from "@/scopes"
 import {selectCurrentUser} from "@/slices/currentUser"
@@ -366,10 +366,7 @@ export default function HandbookArticlePage() {
             {saveButton}
           </>
         ) : (
-          <div
-            className={articleClasses.article}
-            dangerouslySetInnerHTML={{__html: normalizeRichHtml(data.body || "")}}
-          />
+          <MspRichTextView html={data.body || ""} />
         )}
       </Stack>
     </div>
