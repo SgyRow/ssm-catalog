@@ -47,7 +47,6 @@ import {useTranslation} from "react-i18next"
 
 const NEWS_PREVIEW = 3
 const BLOCK_PAGE_SIZE = 6
-const FAVORITES_PREVIEW = 4
 const ALERTS_PREVIEW = 4
 
 function isMspFolderTitle(title: string): boolean {
@@ -174,9 +173,11 @@ export default function PortalHomePage() {
   )
   const categoryPage = usePaged(categoryRows, BLOCK_PAGE_SIZE)
 
-  const favoriteRows = (favorites ?? [])
-    .filter(row => !row.in_trash)
-    .slice(0, FAVORITES_PREVIEW)
+  const favoriteRows = useMemo(
+    () => (favorites ?? []).filter(row => !row.in_trash),
+    [favorites]
+  )
+  const favoritePage = usePaged(favoriteRows, BLOCK_PAGE_SIZE)
 
   const alertRows = useMemo<AlertView[]>(() => {
     const rows = (alerts ?? []).filter(n => n.kind !== "ocr_completed")
@@ -510,25 +511,32 @@ export default function PortalHomePage() {
                     {t("library.empty_favorites")}
                   </div>
                 ) : (
-                  favoriteRows.map(row => (
-                    <Link
-                      key={libraryItemKey(row)}
-                      className={classes.row}
-                      to={libraryItemHref(row)}
-                    >
-                      <IconStar className={classes.star} size={18} fill="currentColor" />
-                      <span className={classes.grow}>
-                        {formatNodeDisplayTitle(row.title, row.ctype)}
-                        <span className={classes.sub}>
-                          {row.ctype === "msp_section"
-                            ? t("library.ctype_msp_section")
-                            : row.ctype === "folder"
-                              ? t("portal.type_folder")
-                              : t("portal.type_document")}
+                  <>
+                    {favoritePage.slice.map(row => (
+                      <Link
+                        key={libraryItemKey(row)}
+                        className={classes.row}
+                        to={libraryItemHref(row)}
+                      >
+                        <IconStar className={classes.star} size={18} fill="currentColor" />
+                        <span className={classes.grow}>
+                          {formatNodeDisplayTitle(row.title, row.ctype)}
+                          <span className={classes.sub}>
+                            {row.ctype === "msp_section"
+                              ? t("library.ctype_msp_section")
+                              : row.ctype === "folder"
+                                ? t("portal.type_folder")
+                                : t("portal.type_document")}
+                          </span>
                         </span>
-                      </span>
-                    </Link>
-                  ))
+                      </Link>
+                    ))}
+                    <BlockPager
+                      page={favoritePage.page}
+                      pages={favoritePage.pages}
+                      onChange={favoritePage.setPage}
+                    />
+                  </>
                 )}
               </section>
             ) : null}
