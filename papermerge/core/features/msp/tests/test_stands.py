@@ -116,13 +116,15 @@ async def test_stand_files_move_into_measure_folder(
         db_session, msp_id=msp.id, title="Пособие переименовано"
     )
     assert updated is not None
+    stand_id = refreshed.stand_folder_id
+    section_id = section.id
+    msp_id = msp.id
     db_session.expire_all()
-    renamed = await db_session.get(nodes_orm.Node, refreshed.stand_folder_id)
+    renamed = await db_session.get(nodes_orm.Node, stand_id)
     assert renamed is not None
     assert renamed.title == "Пособие переименовано"
 
-    stand_id = refreshed.stand_folder_id
-    await msp_api.delete_msp(db_session, msp.id)
+    await msp_api.delete_msp(db_session, msp_id)
     db_session.expire_all()
     still_there = (
         await db_session.execute(
@@ -130,5 +132,5 @@ async def test_stand_files_move_into_measure_folder(
         )
     ).scalar_one_or_none()
     assert still_there is None
-    section_after = await db_session.get(nodes_orm.Node, section.id)
+    section_after = await db_session.get(nodes_orm.Node, section_id)
     assert section_after is not None and section_after.deleted_at is None
