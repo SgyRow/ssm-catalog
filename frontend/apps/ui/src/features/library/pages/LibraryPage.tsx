@@ -55,6 +55,15 @@ export default function LibraryPage() {
   const navigate = useNavigate()
   const user = useAppSelector(selectCurrentUser) as User | null
   const scopes = user?.scopes ?? []
+  // Employees cannot delete files, so the trash tab is only for roles that can.
+  const canSeeTrash =
+    Boolean(user?.is_superuser) || scopes.includes(NODE_DELETE)
+
+  useEffect(() => {
+    if (user && section === "trash" && !canSeeTrash) {
+      navigate("/library/favorites", {replace: true})
+    }
+  }, [user, section, canSeeTrash, navigate])
 
   const onTabChange = (v: string | null) => {
     if (v) navigate(`/library/${v}`)
@@ -86,13 +95,15 @@ export default function LibraryPage() {
           >
             {t("library.tab_recent")}
           </Tabs.Tab>
-          <Tabs.Tab
-            value="trash"
-            leftSection={<IconTrash size={16} />}
-            disabled={!scopes.includes(NODE_VIEW)}
-          >
-            {t("library.tab_trash")}
-          </Tabs.Tab>
+          {canSeeTrash ? (
+            <Tabs.Tab
+              value="trash"
+              leftSection={<IconTrash size={16} />}
+              disabled={!scopes.includes(NODE_VIEW)}
+            >
+              {t("library.tab_trash")}
+            </Tabs.Tab>
+          ) : null}
         </Tabs.List>
 
         <Tabs.Panel value="favorites" pt="md">
@@ -104,9 +115,11 @@ export default function LibraryPage() {
         <Tabs.Panel value="recent" pt="md">
           {scopes.includes(NODE_VIEW) ? <RecentPanel /> : null}
         </Tabs.Panel>
-        <Tabs.Panel value="trash" pt="md">
-          {scopes.includes(NODE_VIEW) ? <TrashPanel /> : null}
-        </Tabs.Panel>
+        {canSeeTrash ? (
+          <Tabs.Panel value="trash" pt="md">
+            {scopes.includes(NODE_VIEW) ? <TrashPanel /> : null}
+          </Tabs.Panel>
+        ) : null}
       </Tabs>
     </Stack>
   )
