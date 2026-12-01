@@ -539,8 +539,13 @@ async def hard_delete_subtree(db_session: AsyncSession, node_id: UUID) -> None:
     remaining = set(parent_of)
     order: list[UUID] = []
     while remaining:
-        # A node can be deleted once all of its children are gone.
-        children = {pid for _, pid in parent_of.items() if pid in remaining}
+        # A node can be deleted once all of its still-remaining children are gone.
+        # Already ordered nodes stay in parent_of, so they must not keep the parent blocked.
+        children = {
+            pid
+            for nid, pid in parent_of.items()
+            if nid in remaining and pid in remaining
+        }
         batch = [nid for nid in remaining if nid not in children]
         if not batch:
             break
@@ -549,8 +554,11 @@ async def hard_delete_subtree(db_session: AsyncSession, node_id: UUID) -> None:
     for nid in order:
         node = await db_session.get(orm.Node, nid)
         if node is not None:
-            db_session.delete(node)
-    await db_session.flush()
+            await db_session.delete(node)
+            # Flush each row in child-first order. One flush at the end lets
+            # the unit of work emit the parent DELETE while children still
+            # reference it (nodes.parent_id has no ON DELETE CASCADE).
+            await db_session.flush()
 
 
 async def move_nodes(db_session: AsyncSession, source_ids: list[UUID], target_id: UUID) -> int:
