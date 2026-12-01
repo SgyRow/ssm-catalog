@@ -42,7 +42,7 @@ import {
   IconFolder,
   IconPencil
 } from "@tabler/icons-react"
-import {useCallback, useEffect, useMemo, useState} from "react"
+import {useCallback, useEffect, useMemo, useRef, useState} from "react"
 import {Link, useLocation} from "react-router-dom"
 import {useTranslation} from "react-i18next"
 
@@ -143,26 +143,141 @@ function NodeRow({
   )
 }
 
+const REVEAL_PADDING = 12
+
+/**
+ * How far to scroll so an expanded block is fully visible.
+ * A block taller than the pane is aligned to the top of the pane: the
+ * start of the list is what readers miss when it opens below the fold.
+ */
+function scrollDeltaToReveal(
+  itemTop: number,
+  itemBottom: number,
+  viewTop: number,
+  viewBottom: number
+): number {
+  const visibleTop = viewTop + REVEAL_PADDING
+  const visibleBottom = viewBottom - REVEAL_PADDING
+  const hiddenBelow = itemBottom - visibleBottom
+  if (hiddenBelow <= 1) {
+    return 0
+  }
+  const viewHeight = visibleBottom - visibleTop
+  const itemHeight = itemBottom - itemTop
+  if (itemHeight <= viewHeight) {
+    return hiddenBelow
+  }
+  const alignTop = itemTop - visibleTop
+  return alignTop > 1 ? alignTop : 0
+}
+
+function scrollParentOf(node: HTMLElement): HTMLElement | null {
+  let el = node.parentElement
+  while (el) {
+    const overflowY = window.getComputedStyle(el).overflowY
+    if (
+      overflowY === "auto" ||
+      overflowY === "scroll" ||
+      overflowY === "overlay"
+    ) {
+      return el
+    }
+    el = el.parentElement
+  }
+  return null
+}
+
+function revealIfClipped(node: HTMLElement | null) {
+  if (!node) {
+    return
+  }
+  const item = node.getBoundingClientRect()
+  const scroller = scrollParentOf(node)
+  const view = scroller
+    ? scroller.getBoundingClientRect()
+    : {top: 0, bottom: window.innerHeight}
+  const delta = scrollDeltaToReveal(
+    item.top,
+    item.bottom,
+    view.top,
+    view.bottom
+  )
+  if (delta <= 1) {
+    return
+  }
+  const target = scroller ?? window
+  target.scrollBy({top: delta, behavior: "smooth"})
+}
+
+/**
+ * After a folder opens, scroll once its height settles.
+ * `contentReady` stays false while rows are still loading so a late
+ * list still pulls the pane down. The observer then stops, and a nested
+ * folder can reveal itself without scrolling this one back to the top.
+ */
+function useRevealClipped(active: boolean, contentReady: boolean) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!active) {
+      return
+    }
+    const el = ref.current
+    if (!el) {
+      return
+    }
+    let timer = 0
+    let observer: ResizeObserver
+    const started = performance.now()
+    const schedule = () => {
+      window.clearTimeout(timer)
+      // The accordion animates its height for ~200ms. ResizeObserver may
+      // not tick every frame, so don't measure until that animation can finish.
+      const wait = Math.max(80, 260 - (performance.now() - started))
+      timer = window.setTimeout(() => {
+        revealIfClipped(el)
+        if (contentReady) {
+          observer.disconnect()
+        }
+      }, wait)
+    }
+    observer = new ResizeObserver(schedule)
+    observer.observe(el)
+    schedule()
+    return () => {
+      window.clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [active, contentReady])
+
+  return ref
+}
+
 /**
  * Category folder under informational materials: expands in place (like
  * normative folders) and lists documents inside instead of navigating away.
  */
 function InfoCategoryFolder({
   folder,
-  childNav
+  childNav,
+  open
 }: {
   folder: NodeType
   childNav?: (node: NodeType) => ChildNav
+  open: boolean
 }) {
   const {t} = useTranslation()
   const {data, isLoading} = useGetPortalNodesQuery({
     parentId: folder.id,
     page_size: 100
   })
-  const documents = (data?.items ?? []).filter(item => item.ctype === "document")
+  const itemRef = useRevealClipped(open, !isLoading)
+  const documents = (data?.items ?? []).filter(
+    item => item.ctype === "document"
+  )
 
   return (
-    <Accordion.Item value={folder.id}>
+    <Accordion.Item value={folder.id} ref={itemRef}>
       <div className={classes.sectionHead}>
         <Accordion.Control>
           <Group gap="sm" wrap="nowrap">
@@ -215,10 +330,13 @@ function MspFolderSection({
   node: NodeType
   childNav?: (node: NodeType) => ChildNav
 }) {
+  const [opened, setOpened] = useState<string | null>(null)
+  const [openedCategories, setOpenedCategories] = useState<string[]>([])
   const {data, isLoading, isError} = useGetPortalNodesQuery({
     parentId: node.id,
     page_size: 100
   })
+  const sectionRef = useRevealClipped(opened === node.id, !isLoading)
   const items = data?.items ?? []
 
   return (
@@ -233,8 +351,13 @@ function MspFolderSection({
         const directDocuments = visible.filter(row => row.ctype === "document")
 
         return (
-          <Accordion chevronPosition="left" variant="separated">
-            <Accordion.Item value={node.id}>
+          <Accordion
+            chevronPosition="left"
+            variant="separated"
+            value={opened}
+            onChange={setOpened}
+          >
+            <Accordion.Item value={node.id} ref={sectionRef}>
               <div className={classes.sectionHead}>
                 <Accordion.Control>
                   <Group gap="sm" wrap="nowrap">
@@ -266,12 +389,14 @@ function MspFolderSection({
                         multiple
                         chevronPosition="left"
                         variant="separated"
-                        defaultValue={[]}
+                        value={openedCategories}
+                        onChange={setOpenedCategories}
                       >
                         {categoryFolders.map(folder => (
                           <InfoCategoryFolder
                             key={folder.id}
                             folder={folder}
+                            open={openedCategories.includes(folder.id)}
                             childNav={childNav}
                           />
                         ))}
