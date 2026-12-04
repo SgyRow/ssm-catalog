@@ -185,3 +185,40 @@ async def test_put_visibility_requires_update_perm(
     data = response.json()
     assert data["access_level"] == "public"
     assert data["inherit"] is False
+
+
+@pytest.mark.asyncio
+async def test_paginated_siblings_keep_inherited_and_explicit_visibility(
+    db_session: AsyncSession, make_user, make_folder
+):
+    """Folder listings resolve visibility once per parent, not once per child."""
+    from papermerge.core.features.nodes.db.api import get_paginated_nodes
+
+    owner = await make_user("owner")
+    viewer = await make_user("viewer", is_superuser=False)
+    parent = await make_folder("Section", user=owner, parent=owner.home_folder)
+    open_child = await make_folder("Open", user=owner, parent=parent)
+    secret = await make_folder("Secret", user=owner, parent=parent)
+    await vis_dbapi.set_node_visibility_settings(
+        db_session,
+        parent.id,
+        nodes_schema.UpdateNodeVisibility(inherit=False, access_level="public"),
+    )
+    await vis_dbapi.set_node_visibility_settings(
+        db_session,
+        secret.id,
+        nodes_schema.UpdateNodeVisibility(inherit=False, access_level="private"),
+    )
+
+    page = await get_paginated_nodes(
+        db_session,
+        parent_id=parent.id,
+        user_id=viewer.id,
+        page_size=50,
+        page_number=1,
+        order_by=["title"],
+    )
+    by_title = {item.title: item for item in page.items}
+    assert open_child.title in by_title
+    assert secret.title not in by_title
+    assert by_title[open_child.title].visibility_summary == "public"

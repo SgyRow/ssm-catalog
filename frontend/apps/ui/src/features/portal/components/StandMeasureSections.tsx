@@ -60,16 +60,22 @@ function DocumentRow({
 
 function SectionFolder({
   folder,
-  documentNavState
+  documentNavState,
+  open
 }: {
   folder: NodeType
   documentNavState: PortalDocumentNavState | null
+  open: boolean
 }) {
   const {t} = useTranslation()
-  const {data, isLoading} = useGetPortalNodesQuery({
-    parentId: folder.id,
-    page_size: 500
-  })
+  const [openChildIds, setOpenChildIds] = useState<string[]>([])
+  const {currentData: data, isFetching} = useGetPortalNodesQuery(
+    {
+      parentId: folder.id,
+      page_size: 500
+    },
+    {skip: !open}
+  )
   const children = [...(data?.items ?? [])].sort((a, b) =>
     a.title.localeCompare(b.title, "ru")
   )
@@ -89,7 +95,7 @@ function SectionFolder({
         </Group>
       </Accordion.Control>
       <Accordion.Panel>
-        {isLoading ? (
+        {open && isFetching && !data ? (
           <Loader size="sm" my="xs" />
         ) : children.length === 0 ? (
           <Text size="sm" c="dimmed">
@@ -98,12 +104,19 @@ function SectionFolder({
         ) : (
           <Stack gap="xs">
             {folders.length > 0 ? (
-              <Accordion multiple chevronPosition="left" variant="separated">
+              <Accordion
+                multiple
+                chevronPosition="left"
+                variant="separated"
+                value={openChildIds}
+                onChange={setOpenChildIds}
+              >
                 {folders.map(child => (
                   <SectionFolder
                     key={child.id}
                     folder={child}
                     documentNavState={documentNavState}
+                    open={openChildIds.includes(child.id)}
                   />
                 ))}
               </Accordion>
@@ -135,6 +148,7 @@ export default function StandMeasureSections({
 }) {
   const {t} = useTranslation()
   const [opened, setOpened] = useState(false)
+  const [openFolderIds, setOpenFolderIds] = useState<string[]>([])
   const [title, setTitle] = useState("")
   const [addNewFolder, {isLoading}] = useAddNewFolderMutation()
 
@@ -193,12 +207,19 @@ export default function StandMeasureSections({
       ) : (
         <>
           {folders.length > 0 ? (
-            <Accordion multiple chevronPosition="left" variant="separated">
+            <Accordion
+              multiple
+              chevronPosition="left"
+              variant="separated"
+              value={openFolderIds}
+              onChange={setOpenFolderIds}
+            >
               {folders.map(folder => (
                 <SectionFolder
                   key={folder.id}
                   folder={folder}
                   documentNavState={documentNavState}
+                  open={openFolderIds.includes(folder.id)}
                 />
               ))}
             </Accordion>

@@ -1,4 +1,4 @@
-import {Box, Group, Stack, Text} from "@mantine/core"
+import {Box, Group, Loader, Stack, Text} from "@mantine/core"
 import {useDisclosure} from "@mantine/hooks"
 import {useContext, useEffect, useMemo, useRef, useState} from "react"
 import {createRoot} from "react-dom/client"
@@ -91,14 +91,10 @@ import SupportedFilesInfoModal from "./SupportedFilesInfoModal"
 const REORDER_PAGE_SIZE = 1000
 const HIDDEN_PORTAL_ROOT_TITLES = [STANDS_SECTION]
 
-function hidePortalStandsSection(
-  items: NodeType[],
-  portalRootId: string | undefined,
-  folderId: string | null | undefined
-) {
-  if (!portalRootId || !folderId || !equalUUIDs(folderId, portalRootId)) {
-    return items
-  }
+function hidePortalStandsSection(items: NodeType[]) {
+  // The section lives under the library root but is not part of the library.
+  // Hiding it only while the open folder id equals the root let it flash:
+  // the route changed first, and the previous root listing was still on screen.
   return items.filter(item => item.title !== STANDS_SECTION)
 }
 
@@ -190,8 +186,15 @@ export default function Commander() {
     setPage(1)
   }, [filter])
 
-  const {data, isLoading, isFetching, isError, refetch, error} =
-    useGetPaginatedNodesQuery(
+  const {
+    currentData: data,
+    isLoading,
+    isFetching,
+    isUninitialized,
+    isError,
+    refetch,
+    error
+  } = useGetPaginatedNodesQuery(
       {
         nodeID: currentNodeID!,
         page_number: reorderMode ? 1 : page,
@@ -248,11 +251,11 @@ export default function Commander() {
       return
     }
     if (reorderBaselineRef.current.length === 0) {
-      const items = hidePortalStandsSection(data.items, portalRoot?.id, currentNodeID)
+      const items = hidePortalStandsSection(data.items)
       reorderBaselineRef.current = items
       setOrderedItems(items)
     }
-  }, [data?.items, reorderMode, portalRoot?.id, currentNodeID])
+  }, [data?.items, reorderMode])
 
   useEffect(() => {
     if (!draggingNodeId) {
@@ -303,9 +306,8 @@ export default function Commander() {
 
   const showPortalFolderTree = portalFolderTreeContext && homeFolderTreeOpen
 
-  if (isLoading && !data && !(reorderMode && orderedItems.length > 0)) {
-    return <div>{t("common.loading")}</div>
-  }
+  const listingPending =
+    !data && (isLoading || isFetching || isUninitialized)
 
   if (isError && isHTTP422UnprocessableContent(error)) {
     navigate(ERRORS_422_UNPROCESSABLE_CONTENT)
@@ -326,7 +328,7 @@ export default function Commander() {
     return <div>{detail}</div>
   }
 
-  if (!data && !(reorderMode && orderedItems.length > 0)) {
+  if (!data && !listingPending && !(reorderMode && orderedItems.length > 0)) {
     return <div>{t("nodes.error.data_null")}</div>
   }
 
@@ -520,14 +522,18 @@ export default function Commander() {
   }
 
   const visibleItems = hidePortalStandsSection(
-    reorderMode ? orderedItems : (data?.items ?? []),
-    portalRoot?.id,
-    currentNodeID
+    reorderMode ? orderedItems : (data?.items ?? [])
   )
 
   let commanderContent
 
-  if (visibleItems.length > 0) {
+  if (listingPending && !(reorderMode && orderedItems.length > 0)) {
+    commanderContent = (
+      <Group>
+        <Loader />
+      </Group>
+    )
+  } else if (visibleItems.length > 0) {
     commanderContent = (
       <>
         <Stack gap="xs">
