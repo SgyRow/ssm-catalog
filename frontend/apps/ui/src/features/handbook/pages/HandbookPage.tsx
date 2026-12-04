@@ -401,25 +401,22 @@ export default function HandbookPage() {
             {uncategorized.length > 0 || folders.length > 0 ? (
               <Stack gap="sm">
                 {folders.length > 0 ? (
-                  <Group justify="space-between" align="center">
-                    <Group gap="sm">
-                      <ThemeIcon
-                        variant="light"
-                        color="gray"
-                        size="sm"
-                        radius="md"
-                        aria-hidden
-                      >
-                        <IconFolder size={14} stroke={1.5} />
-                      </ThemeIcon>
-                      <Text size="sm" fw={600}>
-                        {t("handbook.uncategorized")}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {uncategorized.length}
-                      </Text>
-                    </Group>
-                    {renderFolderActions(null)}
+                  <Group gap="sm" align="center">
+                    <ThemeIcon
+                      variant="light"
+                      color="gray"
+                      size="sm"
+                      radius="md"
+                      aria-hidden
+                    >
+                      <IconFolder size={14} stroke={1.5} />
+                    </ThemeIcon>
+                    <Text size="sm" fw={600}>
+                      {t("handbook.uncategorized")}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {uncategorized.length}
+                    </Text>
                   </Group>
                 ) : null}
                 {uncategorized.length === 0 && folders.length > 0 ? (
