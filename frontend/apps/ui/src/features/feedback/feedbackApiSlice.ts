@@ -59,6 +59,7 @@ export type FeedbackThread = {
   last_preview: string
   last_message_at: string
   unread_for_staff: number
+  archived_at: string | null
 }
 
 export type FeedbackThreadDetail = {
@@ -66,6 +67,7 @@ export type FeedbackThreadDetail = {
   user_id: string
   username: string
   unread_for_staff: number
+  archived_at: string | null
   messages: FeedbackMessage[]
 }
 
@@ -81,6 +83,7 @@ export type FeedbackWish = {
   author_name: string
   created_at: string
   read_at: string | null
+  archived_at: string | null
 }
 
 const injected = apiSlice.injectEndpoints({
@@ -146,12 +149,80 @@ const injected = apiSlice.injectEndpoints({
       }),
       invalidatesTags: ["Feedback"]
     }),
+    archiveFeedbackThread: builder.mutation<void, string>({
+      query: threadId => ({
+        url: `/feedback/threads/${threadId}/archive`,
+        method: "POST"
+      }),
+      invalidatesTags: ["Feedback", "LibraryNotifications"],
+      async onQueryStarted(threadId, {dispatch, queryFulfilled}) {
+        const archivedAt = new Date().toISOString()
+        const patchList = dispatch(
+          injected.util.updateQueryData("getFeedbackThreads", undefined, draft => {
+            for (const item of draft) {
+              if (item.id === threadId) {
+                item.archived_at = archivedAt
+                item.unread_for_staff = 0
+              }
+            }
+          })
+        )
+        const patchDetail = dispatch(
+          injected.util.updateQueryData("getFeedbackThread", threadId, draft => {
+            draft.archived_at = archivedAt
+            draft.unread_for_staff = 0
+          })
+        )
+        try {
+          await queryFulfilled
+        } catch {
+          patchList.undo()
+          patchDetail.undo()
+        }
+      }
+    }),
     deleteFeedbackThread: builder.mutation<void, string>({
       query: threadId => ({
         url: `/feedback/threads/${threadId}`,
         method: "DELETE"
       }),
       invalidatesTags: ["Feedback", "LibraryNotifications"]
+    }),
+    archiveFeedbackWish: builder.mutation<void, string>({
+      query: wishId => ({
+        url: `/feedback/wishes/${wishId}/archive`,
+        method: "POST"
+      }),
+      invalidatesTags: ["Feedback", "LibraryNotifications"],
+      async onQueryStarted(wishId, {dispatch, queryFulfilled}) {
+        const archivedAt = new Date().toISOString()
+        const patchList = dispatch(
+          injected.util.updateQueryData("getFeedbackWishes", undefined, draft => {
+            for (const item of draft) {
+              if (item.id === wishId) {
+                item.archived_at = archivedAt
+                if (!item.read_at) {
+                  item.read_at = archivedAt
+                }
+              }
+            }
+          })
+        )
+        const patchDetail = dispatch(
+          injected.util.updateQueryData("getFeedbackWish", wishId, draft => {
+            draft.archived_at = archivedAt
+            if (!draft.read_at) {
+              draft.read_at = archivedAt
+            }
+          })
+        )
+        try {
+          await queryFulfilled
+        } catch {
+          patchList.undo()
+          patchDetail.undo()
+        }
+      }
     }),
     deleteFeedbackWish: builder.mutation<void, string>({
       query: wishId => ({
@@ -216,7 +287,9 @@ export const {
   useGetFeedbackThreadQuery,
   useReplyFeedbackThreadMutation,
   useDeleteFeedbackMessageMutation,
+  useArchiveFeedbackThreadMutation,
   useDeleteFeedbackThreadMutation,
+  useArchiveFeedbackWishMutation,
   useDeleteFeedbackWishMutation,
   useSendFeedbackWishMutation,
   useGetFeedbackWishesQuery,
