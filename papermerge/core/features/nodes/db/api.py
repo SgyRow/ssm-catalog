@@ -208,8 +208,12 @@ async def get_paginated_nodes(
     order_by: list[str],
     filter: str | None = None,
 ) -> PaginatedResponse[Union[schema.Document, schema.Folder]]:
-    from papermerge.core.features.nodes.db import visibility_api as vis_dbapi
-    from papermerge.core.features.nodes.visibility import can_view_node
+    from papermerge.core.features.nodes.visibility import (
+        effective_visibility_for_siblings,
+        load_viewer_access,
+        viewer_can_see_node,
+        visibility_summary_from_effective,
+    )
 
     loader_opt = selectin_polymorphic(orm.Node, [Folder, orm.Document])
     subq = exists().where(orm.SharedNode.node_id == orm.Node.id)
@@ -235,12 +239,20 @@ async def get_paginated_nodes(
 
     query = query.order_by(*str2colexpr(order_by)).options(loader_opt)
     rows = (await db_session.execute(query)).all()
+    nodes = [row.Node for row in rows]
+    viewer = await load_viewer_access(
+        db_session, user_id, [node.id for node in nodes]
+    )
+    effective_by_id = await effective_visibility_for_siblings(
+        db_session, parent_id, [node.id for node in nodes]
+    )
 
     visible_rows = []
     for row in rows:
         node = row.Node
-        if await can_view_node(db_session, node_id=node.id, user_id=user_id):
-            visible_rows.append(row)
+        effective = effective_by_id[node.id]
+        if viewer_can_see_node(viewer, node, effective):
+            visible_rows.append((row, effective))
 
     total_nodes = len(visible_rows)
     num_pages = max(1, math.ceil(total_nodes / page_size)) if total_nodes else 0
@@ -248,12 +260,10 @@ async def get_paginated_nodes(
     page_rows = visible_rows[start : start + page_size]
 
     items = []
-    for row in page_rows:
+    for row, effective in page_rows:
         node = row.Node
         node.is_shared = row.is_shared
-        vis_summary = await vis_dbapi.visibility_summary_for_node(
-            db_session, node.id
-        )
+        vis_summary = visibility_summary_from_effective(effective)
         if node.ctype == "folder":
             folder = schema.Folder.model_validate(node)
             folder.visibility_summary = vis_summary

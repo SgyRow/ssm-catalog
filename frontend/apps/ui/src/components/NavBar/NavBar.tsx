@@ -45,6 +45,7 @@ import {Link, NavLink, useLocation} from "react-router-dom"
 
 import {useGetVersionQuery} from "@/features/version/apiSlice"
 import type {UserDetails} from "@/types.ts"
+import {equalUUIDs} from "@/utils"
 import {useTranslation} from "react-i18next"
 
 /** Exact title of the Q&A folder under the portal library root. */
@@ -54,22 +55,29 @@ function useNavActive(qaFolderId?: string | null, standsFolderId?: string | null
   const {pathname} = useLocation()
   const folderMatch = pathname.match(/^\/portal\/folder\/([^/]+)/)
   const folderId = folderMatch?.[1]
-  const {data: folder} = useGetFolderQuery(folderId ?? "", {skip: !folderId})
-  const crumbIds = new Set((folder?.breadcrumb ?? []).map(([id]) => id))
-  const onQa = Boolean(
-    qaFolderId &&
-      (pathname === `/portal/folder/${qaFolderId}` || crumbIds.has(qaFolderId))
+  // `data` keeps the previous folder while the next one loads, and also
+  // after the query is skipped. That left the old section painted active.
+  const {currentData: folder} = useGetFolderQuery(folderId ?? "", {
+    skip: !folderId
+  })
+  const crumbsReady = Boolean(
+    folderId && folder?.id && equalUUIDs(folder.id, folderId)
   )
+  const crumbIds = crumbsReady ? (folder?.breadcrumb ?? []).map(([id]) => id) : []
+  const inCrumb = (id?: string | null) =>
+    Boolean(id && crumbIds.some(crumbId => equalUUIDs(crumbId, id)))
+  const onExact = (id?: string | null) =>
+    Boolean(id && folderId && equalUUIDs(folderId, id))
+  const onQa = Boolean(qaFolderId && (onExact(qaFolderId) || inCrumb(qaFolderId)))
   const onStands = Boolean(
-    standsFolderId &&
-      (pathname === `/portal/folder/${standsFolderId}` ||
-        crumbIds.has(standsFolderId))
+    standsFolderId && (onExact(standsFolderId) || inCrumb(standsFolderId))
   )
   return {
     home: pathname === "/portal",
     catalog:
       (pathname.startsWith("/portal/folder/") ||
         pathname === "/portal/folder") &&
+      crumbsReady &&
       !onQa &&
       !onStands,
     stands: onStands,
