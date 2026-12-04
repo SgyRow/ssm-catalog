@@ -16,6 +16,10 @@
 }
 
 .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0 0 14px;
 }
 
@@ -25,9 +29,29 @@
   font-weight: 650;
 }
 
+.tune {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+  border-radius: 8px;
+  background: light-dark(#fff, var(--mantine-color-dark-6));
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tune:hover {
+  border-color: light-dark(#9bc2ff, var(--mantine-color-pmg-6));
+}
+
 .jumps {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -36,7 +60,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  width: calc((100% - 30px) / 4);
+  height: 72px;
+  padding: 0 14px;
   border: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
   border-radius: 8px;
   background: light-dark(#fff, var(--mantine-color-dark-6));
@@ -45,25 +71,31 @@
   text-decoration: none;
   text-align: left;
   font: inherit;
-  width: 100%;
+  flex: none;
   cursor: pointer;
+  overflow: hidden;
 }
 
-.jump:hover {
-  border-color: light-dark(#9bc2ff, var(--mantine-color-pmg-6));
-  color: inherit;
+.jump > span:last-child {
+  min-width: 0;
 }
 
 .jumpTitle {
   display: block;
   font-size: 14px;
   font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .jumpSub {
   display: block;
   color: var(--mantine-color-dimmed);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mark {
@@ -81,16 +113,13 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  align-items: start;
-}
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: stretch;
 }
 
 .card {
+  display: flex;
+  flex-direction: column;
+  height: 440px;
   background: light-dark(#fff, var(--mantine-color-dark-6));
   border: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
   border-radius: 8px;
@@ -98,11 +127,18 @@
   overflow: hidden;
 }
 
+.cardBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .cardHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex: none;
   padding: 14px 16px;
   border-bottom: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
   border-top: 3px solid var(--mantine-color-pmg-5);
@@ -333,9 +369,161 @@ button.more {
   margin-top: 2px;
 }
 
+.searchForm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+}
+
+.searchHint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.alertBanner {
+  padding: 10px 14px 0;
+}
+
+.tuneSection {
+  margin-bottom: 22px;
+}
+
+.tuneSection h3,
+.tuneSection h4 {
+  margin: 0 0 6px;
+}
+
+.tuneSection p {
+  margin: 0 0 10px;
+  color: var(--mantine-color-dimmed);
+  font-size: 13px;
+}
+
+.tuneNote {
+  margin: 0 0 10px;
+  color: var(--mantine-color-dimmed);
+  font-size: 13px;
+}
+
+.orderList {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.orderList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+  font-size: 14px;
+}
+
+.orderList li:last-child {
+  border-bottom: 0;
+}
+
+.orderActions {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+
+.pickJumps,
+.pickBlocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pickJumps .jump {
+  width: 240px;
+}
+
+.pickCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 240px;
+  height: 108px;
+  padding: 12px 14px;
+  border: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+  border-radius: 8px;
+  background: light-dark(#fff, var(--mantine-color-dark-6));
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pickCard:hover,
+.jump:hover {
+  border-color: light-dark(#9bc2ff, var(--mantine-color-pmg-6));
+  color: inherit;
+}
+
+.pickCardTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.pickCardText {
+  color: var(--mantine-color-dimmed);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.tuneFooter {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tuneReset {
+  border: 0;
+  background: none;
+  color: var(--mantine-color-anchor);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 @media (max-width: 1100px) {
-  .cols,
-  .jumps {
+  .cols {
     grid-template-columns: 1fr;
+  }
+
+  .jump {
+    width: calc((100% - 10px) / 2);
+  }
+}
+
+@media (max-width: 640px) {
+  .jump,
+  .pickCard {
+    width: 100%;
   }
 }
