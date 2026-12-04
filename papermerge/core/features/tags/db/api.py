@@ -428,12 +428,18 @@ async def get_tag_nodes(
     start = (page_number - 1) * page_size
     page_nodes = visible_nodes[start : start + page_size]
 
+    from papermerge.core.features.portal.db import api as portal_dbapi
+
+    root_id = await portal_dbapi.get_portal_root_id(db_session)
+    subtree = await portal_dbapi.get_portal_subtree_node_ids(db_session, root_id)
+
     items = [
         tags_schema.TaggedNodeOut(
             node_id=node.id,
             title=node.title,
             ctype=node.ctype,
             updated_at=node.updated_at,
+            in_portal=node.id in subtree,
         )
         for node in page_nodes
     ]

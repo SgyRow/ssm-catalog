@@ -1,30 +1,46 @@
-import type {NodeType} from "@/types"
-import {Stack, Text} from "@mantine/core"
+import {Tooltip} from "@mantine/core"
+
 import classes from "./Tags.module.css"
 
-type Args = {
-  names: Array<string>
-  maxItems?: number
-  node?: NodeType
+type TagChip = {
+  name: string
+  bg_color?: string
+  fg_color?: string
 }
 
-export default function Tags({maxItems, names}: Args) {
-  if (!names.length) {
-    return <Stack></Stack>
+type Args = {
+  tags: Array<TagChip>
+  maxItems?: number
+}
+
+export default function Tags({tags, maxItems = 2}: Args) {
+  if (!tags.length) {
+    return null
   }
 
-  const limit = maxItems ?? 4
-  const visible = names.slice(0, limit)
-  const truncated = names.length > limit
+  const visible = tags.slice(0, maxItems)
+  const hidden = tags.slice(maxItems)
 
   return (
-    <Stack gap="xs" className={classes.tags}>
-      {visible.map(name => (
-        <Text key={name} size="sm">
-          {name}
-        </Text>
+    <div className={classes.tags}>
+      {visible.map(tag => (
+        <Tooltip key={tag.name} label={tag.name} withArrow openDelay={400}>
+          <span
+            className={classes.chip}
+            style={{
+              backgroundColor: tag.bg_color || "#e7e5e4",
+              color: tag.fg_color || "#1c1917"
+            }}
+          >
+            {tag.name}
+          </span>
+        </Tooltip>
       ))}
-      {truncated ? <Text size="sm">...</Text> : null}
-    </Stack>
+      {hidden.length > 0 ? (
+        <Tooltip label={hidden.map(tag => tag.name).join(", ")} withArrow openDelay={300}>
+          <span className={classes.more}>+{hidden.length}</span>
+        </Tooltip>
+      ) : null}
+    </div>
   )
 }

@@ -14,6 +14,7 @@ export type TaggedNode = {
   title: string
   ctype: string
   updated_at: string
+  in_portal?: boolean
 }
 
 export type TagNodesArgs = {
