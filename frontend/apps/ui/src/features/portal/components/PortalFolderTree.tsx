@@ -445,15 +445,17 @@ export default function PortalFolderTree({
   }, [portalRootId, currentFolderId, rootLoading, trigger])
 
   useEffect(() => {
-    if (!treeData.length) {
-      return
-    }
-    const flat = getFlatValues(treeData)
-    if (!flat.includes(currentFolderId)) {
-      return
-    }
     const ctl = treeRef.current
-    if (ctl.selectedState.includes(currentFolderId)) {
+    const selected = ctl.selectedState
+    const already =
+      selected.length === 1 && selected[0] === currentFolderId
+    if (!treeData.length || !getFlatValues(treeData).includes(currentFolderId)) {
+      if (selected.length && !already) {
+        ctl.clearSelected()
+      }
+      return
+    }
+    if (already) {
       return
     }
     ctl.select(currentFolderId)

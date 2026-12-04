@@ -19,7 +19,7 @@ import {COMMANDER_VIEW, NODE_CREATE, NODE_UPDATE, PORTAL_SECTION_CREATE} from "@
 import StandMeasureSections from "@/features/portal/components/StandMeasureSections"
 import {selectCurrentUser} from "@/slices/currentUser"
 import type {BreadcrumbType, NodeType, UserDetails} from "@/types"
-import {formatNodeDisplayTitle} from "@/utils"
+import {equalUUIDs, formatNodeDisplayTitle} from "@/utils"
 import {
   homeFolderTreeToggled,
   selectHomeFolderTreeOpen
@@ -73,16 +73,27 @@ export default function PortalFolderPage() {
   const {data: root} = useGetPortalRootQuery()
   const parentId = folderId || root?.id
 
-  const {data: folderMeta} = useGetFolderQuery(parentId ?? "", {
+  const {currentData: folderMeta} = useGetFolderQuery(parentId ?? "", {
     skip: !parentId
   })
+  const folderForParent =
+    folderMeta && parentId && equalUUIDs(folderMeta.id, parentId)
+      ? folderMeta
+      : undefined
 
   const documentNavState = useMemo(
     () => (root ? makePortalDocumentNavState(root) : null),
     [root]
   )
 
-  const {data, isLoading, error} = useGetPortalNodesQuery(
+  // currentData only: `data` keeps the previous folder's children while the
+  // next request is in flight. Opening a library folder from the root then
+  // painted the root listing, including «Оформление стендов», which the
+  // root filter no longer hid because the route had already changed.
+  const {
+    currentData: data,
+    isError
+  } = useGetPortalNodesQuery(
     {parentId: parentId!, page_size: 500},
     {skip: !parentId}
   )
@@ -99,23 +110,19 @@ export default function PortalFolderPage() {
     mspData && parentId && mspData.node_id === parentId ? mspData : undefined
 
   const catalogItems = useMemo(() => {
-    const items = data?.items ?? []
-    const withoutSection =
-      parentId === root?.id
-        ? items.filter(item => item.title !== STANDS_SECTION)
-        : items
-    if (folderMeta?.title === STANDS_SECTION) {
-      return [...withoutSection].sort((a, b) =>
-        a.title.localeCompare(b.title, "ru")
-      )
+    const items = (data?.items ?? []).filter(
+      item => item.title !== STANDS_SECTION
+    )
+    if (folderForParent?.title === STANDS_SECTION) {
+      return [...items].sort((a, b) => a.title.localeCompare(b.title, "ru"))
     }
-    return withoutSection
-  }, [data?.items, parentId, root?.id, folderMeta?.title])
+    return items
+  }, [data?.items, folderForParent?.title])
 
   const trail = useMemo(() => {
     const rootTitle = (id: string, title: string) =>
       root && id === root.id ? t("portal.root_folder") : title
-    const computed = portalBreadcrumbTrail(folderMeta?.breadcrumb, root?.id)
+    const computed = portalBreadcrumbTrail(folderForParent?.breadcrumb, root?.id)
     if (computed.length > 0) {
       return computed.map(
         ([id, title]) => [id, rootTitle(id, title)] as [string, string]
@@ -125,23 +132,14 @@ export default function PortalFolderPage() {
       return [[root.id, t("portal.root_folder")]] as BreadcrumbType
     }
     return []
-  }, [folderMeta?.breadcrumb, root, parentId, t])
+  }, [folderForParent?.breadcrumb, root, parentId, t])
 
   if (!parentId) {
     return <Loader />
   }
 
-  if (isLoading) {
-    return <Loader />
-  }
-
-  if (error || !data) {
-    return (
-      <Text p="md" c="red">
-        {t("portal.load_error")}
-      </Text>
-    )
-  }
+  const listPending = !data && !isError
+  const listFailed = !data && isError
 
   const showCommanderLink = scopes.includes(COMMANDER_VIEW)
 
@@ -223,7 +221,11 @@ export default function PortalFolderPage() {
           </Group>
         </Group>
 
-        {msp ? (
+        {listFailed ? (
+          <Text c="red">{t("portal.load_error")}</Text>
+        ) : listPending ? (
+          <Loader />
+        ) : msp ? (
           <Paper
             shadow="xs"
             p="md"
@@ -260,7 +262,7 @@ export default function PortalFolderPage() {
         ) : (
           <HideEmptyFolders
             items={catalogItems}
-            enabled={folderMeta?.title === INFORMATION_FOLDER}
+            enabled={folderForParent?.title === INFORMATION_FOLDER}
           >
             {({pending, visible}) =>
               pending ? (
