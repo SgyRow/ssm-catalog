@@ -317,7 +317,7 @@ const NotificationsMenu: React.FC = () => {
     desktopPermission === "denied"
       ? t("library.desktop_notifications_denied")
       : desktopPermission === "unsupported"
-        ? t("library.desktop_notifications_unsupported")
+        ? null
         : t("library.desktop_notifications_hint")
 
   return hasScope ? (
@@ -351,9 +351,11 @@ const NotificationsMenu: React.FC = () => {
         <Group justify="space-between" wrap="nowrap" align="flex-start" mb="xs">
           <Stack gap={2}>
             <Text size="sm">{t("library.desktop_notifications")}</Text>
-            <Text size="xs" c="dimmed">
-              {desktopHint}
-            </Text>
+            {desktopHint ? (
+              <Text size="xs" c="dimmed">
+                {desktopHint}
+              </Text>
+            ) : null}
           </Stack>
           <Switch
             checked={desktopOn}
