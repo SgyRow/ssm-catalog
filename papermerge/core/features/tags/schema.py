@@ -58,5 +58,6 @@ class TaggedNodeOut(BaseModel):
     title: str
     ctype: str
     updated_at: datetime
+    in_portal: bool = False
 
     model_config = ConfigDict(from_attributes=True)

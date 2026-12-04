@@ -53,7 +53,7 @@ export default function Folder({
   ) as Array<string>
   const currentFolderID = useAppSelector(s => selectCurrentNodeID(s, mode))
   const dispatch = useAppDispatch()
-  const tagNames = node.tags.map(t => t.name)
+  const nodeTags = node.tags ?? []
   const draggedNodes = useAppSelector(selectDraggedNodes)
   const draggedNodesSourceFolderID = useAppSelector(
     selectDraggedNodesSourceFolderID
@@ -171,13 +171,13 @@ export default function Folder({
         >
           <div className={classes.folderIcon}></div>
           {node.is_shared && <IconUsers className={classes.iconUsers} />}
-          <Tags names={tagNames} node={node} />
           <div className={classes.title}>
             <NodeVisibilityIcon summary={node.visibility_summary} />
             <Tooltip label={node.title}>
               <span>{node.title}</span>
             </Tooltip>
           </div>
+          <Tags tags={nodeTags} />
         </a>
       </Stack>
       {draggedNodesSourceFolderID && (

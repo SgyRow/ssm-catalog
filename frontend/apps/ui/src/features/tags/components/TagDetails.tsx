@@ -18,7 +18,12 @@ import {useTranslation} from "react-i18next"
 import Pagination from "@/components/Pagination"
 import {PAGINATION_DEFAULT_ITEMS_PER_PAGES} from "@/cconstants"
 import {getBlobViewerCategory} from "@/features/document/documentPreview"
-import {useGetTagNodesQuery, useGetTagQuery} from "@/features/tags/apiSlice"
+import {libraryItemHref} from "@/features/library/libraryItem"
+import {
+  useGetTagNodesQuery,
+  useGetTagQuery,
+  type TaggedNode
+} from "@/features/tags/apiSlice"
 import type {ColoredTagType} from "@/types"
 import {formatNodeDisplayTitle} from "@/utils"
 import type {TFunction} from "i18next"
@@ -96,7 +101,7 @@ export default function TagDetails({tagId}: TagDetailsArgs) {
                 <Table.Td>
                   <Anchor
                     component={Link}
-                    to={openHref(row.ctype, row.node_id)}
+                    to={openHref(row)}
                   >
                     {formatNodeDisplayTitle(row.title, row.ctype)}
                   </Anchor>
@@ -139,8 +144,13 @@ export default function TagDetails({tagId}: TagDetailsArgs) {
   )
 }
 
-function openHref(ctype: string, id: string) {
-  return ctype === "folder" ? `/folder/${id}` : `/document/${id}`
+function openHref(row: TaggedNode) {
+  return libraryItemHref({
+    node_id: row.node_id,
+    title: row.title,
+    ctype: row.ctype,
+    in_portal: row.in_portal
+  })
 }
 
 function resolveTypeLabel(ctype: string, title: string, t: TFunction): string {

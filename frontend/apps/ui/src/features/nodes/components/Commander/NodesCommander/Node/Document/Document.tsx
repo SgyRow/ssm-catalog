@@ -49,7 +49,7 @@ export default function Document({
   const currentFolderID = useAppSelector(s => selectCurrentNodeID(s, mode))
 
   const dispatch = useAppDispatch()
-  const tagNames = node.tags.map(t => t.name)
+  const nodeTags = node.tags ?? []
 
   const onCheck = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.currentTarget.checked) {
@@ -124,13 +124,13 @@ export default function Document({
           fileName={node.title}
           serverThumbnailUrl={node.thumbnail_url}
         />
-        <Tags names={tagNames} />
         <div className={classes.title}>
           <NodeVisibilityIcon summary={node.visibility_summary} />
           <Tooltip label={node.title}>
             <span>{formatNodeDisplayTitle(node.title, node.ctype)}</span>
           </Tooltip>
         </div>
+        <Tags tags={nodeTags} />
       </a>
     </Stack>
   )
