@@ -37,6 +37,7 @@ class FeedbackThreadOut(BaseModel):
     last_preview: str
     last_message_at: datetime
     unread_for_staff: int
+    archived_at: datetime | None = None
 
 
 class FeedbackThreadDetailOut(BaseModel):
@@ -44,6 +45,7 @@ class FeedbackThreadDetailOut(BaseModel):
     user_id: UUID
     username: str
     unread_for_staff: int
+    archived_at: datetime | None = None
     messages: list[FeedbackMessageOut] = Field(default_factory=list)
 
 
@@ -72,3 +74,4 @@ class FeedbackWishOut(BaseModel):
     author_name: str
     created_at: datetime
     read_at: datetime | None = None
+    archived_at: datetime | None = None

@@ -29,6 +29,10 @@ class FeedbackThread(Base):
     unread_for_user: Mapped[int] = mapped_column(
         Integer(), nullable=False, default=0
     )
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
 
 class FeedbackWish(Base):
@@ -47,6 +51,10 @@ class FeedbackWish(Base):
         nullable=False,
     )
     read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

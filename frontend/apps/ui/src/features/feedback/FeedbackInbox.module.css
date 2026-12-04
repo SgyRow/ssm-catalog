@@ -9,6 +9,10 @@
   gap: var(--mantine-spacing-md);
 }
 
+.page :global(.mantine-SegmentedControl-root) {
+  align-self: flex-start;
+}
+
 .body {
   flex: 1;
   min-height: 0;

@@ -105,6 +105,7 @@ async def add_message(
     else:
         thread.unread_for_staff += 1
         thread.unread_for_user = 0
+        thread.archived_at = None
     await db_session.flush()
     return message
 
@@ -114,6 +115,11 @@ def mark_user_read(thread: fb_orm.FeedbackThread) -> None:
 
 
 def mark_staff_read(thread: fb_orm.FeedbackThread) -> None:
+    thread.unread_for_staff = 0
+
+
+def archive_thread(thread: fb_orm.FeedbackThread) -> None:
+    thread.archived_at = _now()
     thread.unread_for_staff = 0
 
 
@@ -210,10 +216,11 @@ async def user_unread(db_session: AsyncSession, user_id: UUID) -> int:
 async def inbox_unread(db_session: AsyncSession) -> int:
     thread_stmt = select(
         func.coalesce(func.sum(fb_orm.FeedbackThread.unread_for_staff), 0)
-    )
+    ).where(fb_orm.FeedbackThread.archived_at.is_(None))
     thread_unread = int((await db_session.execute(thread_stmt)).scalar_one() or 0)
     wish_stmt = select(func.count()).select_from(fb_orm.FeedbackWish).where(
-        fb_orm.FeedbackWish.read_at.is_(None)
+        fb_orm.FeedbackWish.read_at.is_(None),
+        fb_orm.FeedbackWish.archived_at.is_(None),
     )
     wish_unread = int((await db_session.execute(wish_stmt)).scalar_one() or 0)
     return thread_unread + wish_unread
@@ -256,6 +263,13 @@ async def delete_wish(db_session: AsyncSession, wish_id: UUID) -> bool:
 def mark_wish_read(wish: fb_orm.FeedbackWish) -> None:
     if wish.read_at is None:
         wish.read_at = _now()
+
+
+def archive_wish(wish: fb_orm.FeedbackWish) -> None:
+    now = _now()
+    wish.archived_at = now
+    if wish.read_at is None:
+        wish.read_at = now
 
 
 async def delete_wish(db_session: AsyncSession, wish_id: UUID) -> bool:

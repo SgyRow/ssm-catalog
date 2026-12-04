@@ -126,6 +126,7 @@ async def list_threads(
             last_preview=thread.last_preview,
             last_message_at=thread.last_message_at,
             unread_for_staff=thread.unread_for_staff,
+            archived_at=thread.archived_at,
         )
         for thread, username in rows
     ]
@@ -152,8 +153,26 @@ async def get_thread(
         user_id=thread.user_id,
         username=username,
         unread_for_staff=0,
+        archived_at=thread.archived_at,
         messages=await _messages_out(db_session, thread.id),
     )
+
+
+@router.post("/threads/{thread_id}/archive", status_code=204)
+async def archive_thread(
+    thread_id: UUID,
+    user: Annotated[schema.User, Security(get_current_user)],
+    db_session: AsyncSession = Depends(get_db),
+) -> None:
+    _require_manage(user)
+    thread = await fb_api.get_thread(db_session, thread_id)
+    if thread is None:
+        raise exc.HTTP404NotFound()
+    fb_api.archive_thread(thread)
+    await lib_api.mark_feedback_notifications_read(
+        db_session, user.id, thread.id
+    )
+    await db_session.commit()
 
 
 def _wish_out(
@@ -166,6 +185,7 @@ def _wish_out(
         author_name=username or "user",
         created_at=wish.created_at,
         read_at=wish.read_at,
+        archived_at=wish.archived_at,
     )
 
 
@@ -237,6 +257,23 @@ async def delete_wish(
     if not deleted:
         raise exc.HTTP404NotFound()
     await lib_api.delete_feedback_wish_notifications(db_session, wish_id)
+    await db_session.commit()
+
+
+@router.post("/wishes/{wish_id}/archive", status_code=204)
+async def archive_wish(
+    wish_id: UUID,
+    user: Annotated[schema.User, Security(get_current_user)],
+    db_session: AsyncSession = Depends(get_db),
+) -> None:
+    _require_manage(user)
+    wish = await fb_api.get_wish(db_session, wish_id)
+    if wish is None:
+        raise exc.HTTP404NotFound()
+    fb_api.archive_wish(wish)
+    await lib_api.mark_feedback_wish_notifications_read(
+        db_session, user.id, wish.id
+    )
     await db_session.commit()
 
 

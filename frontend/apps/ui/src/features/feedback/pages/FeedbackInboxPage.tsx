@@ -1,6 +1,8 @@
 import classes from "@/features/feedback/FeedbackInbox.module.css"
 import FeedbackThreadView from "@/features/feedback/components/FeedbackThreadView"
 import {
+  useArchiveFeedbackThreadMutation,
+  useArchiveFeedbackWishMutation,
   useDeleteFeedbackMessageMutation,
   useDeleteFeedbackThreadMutation,
   useDeleteFeedbackWishMutation,
@@ -14,10 +16,20 @@ import {FEEDBACK_MANAGE} from "@/scopes"
 import {selectCurrentUser} from "@/slices/currentUser"
 import type {UserDetails} from "@/types"
 import {formatApiDateTimeCompact} from "@/utils/formatDateTime"
-import {Badge, Button, Group, Loader, Modal, Tabs, Text, Title} from "@mantine/core"
+import {
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Modal,
+  SegmentedControl,
+  Tabs,
+  Text,
+  Title
+} from "@mantine/core"
 import {notifications} from "@mantine/notifications"
-import {IconTrash} from "@tabler/icons-react"
-import {useState} from "react"
+import {IconCheck, IconTrash} from "@tabler/icons-react"
+import {useEffect, useState} from "react"
 import {useTranslation} from "react-i18next"
 import {useSelector} from "react-redux"
 import {useSearchParams} from "react-router-dom"
@@ -34,6 +46,7 @@ export default function FeedbackInboxPage() {
   const selectedThreadId = params.get("thread")
   const selectedWishId = params.get("wish")
   const tab = selectedWishId || params.get("tab") === "wishes" ? "wishes" : "chats"
+  const archiveView = params.get("archive") === "1"
   const {data: threads, isLoading} = useGetFeedbackThreadsQuery(undefined, {
     skip: !canManage,
     pollingInterval: canManage ? 8000 : 0
@@ -58,6 +71,10 @@ export default function FeedbackInboxPage() {
   const [deleteThread, {isLoading: deletingThread}] =
     useDeleteFeedbackThreadMutation()
   const [deleteWish, {isLoading: deletingWish}] = useDeleteFeedbackWishMutation()
+  const [archiveThread, {isLoading: archivingThread}] =
+    useArchiveFeedbackThreadMutation()
+  const [archiveWish, {isLoading: archivingWish}] =
+    useArchiveFeedbackWishMutation()
   const deleting = deletingMessage || deletingThread || deletingWish
   const [pendingDelete, setPendingDelete] = useState<
     | {kind: "thread"; id: string}
@@ -65,6 +82,45 @@ export default function FeedbackInboxPage() {
     | {kind: "wish"; id: string}
     | null
   >(null)
+
+  useEffect(() => {
+    if (tab === "wishes") {
+      if (!selectedWishId || !wish) {
+        return
+      }
+      if (Boolean(wish.archived_at) === archiveView) {
+        return
+      }
+      const next = new URLSearchParams()
+      next.set("tab", "wishes")
+      next.set("wish", selectedWishId)
+      if (wish.archived_at) {
+        next.set("archive", "1")
+      }
+      setParams(next, {replace: true})
+      return
+    }
+    if (!selectedThreadId || !detail) {
+      return
+    }
+    if (Boolean(detail.archived_at) === archiveView) {
+      return
+    }
+    const next = new URLSearchParams()
+    next.set("thread", selectedThreadId)
+    if (detail.archived_at) {
+      next.set("archive", "1")
+    }
+    setParams(next, {replace: true})
+  }, [
+    archiveView,
+    detail,
+    selectedThreadId,
+    selectedWishId,
+    setParams,
+    tab,
+    wish
+  ])
 
   if (!user) {
     return <Loader />
@@ -78,16 +134,26 @@ export default function FeedbackInboxPage() {
 
   const byNewest = (left: string, right: string) =>
     right.localeCompare(left)
-  const items = [...(threads ?? [])].sort((a, b) =>
-    byNewest(a.last_message_at, b.last_message_at)
-  )
-  const wishItems = [...(wishes ?? [])].sort((a, b) =>
-    byNewest(a.created_at, b.created_at)
-  )
-  const unreadWishes = wishItems.filter(item => !item.read_at).length
+  const items = [...(threads ?? [])]
+    .filter(item => Boolean(item.archived_at) === archiveView)
+    .sort((a, b) => byNewest(a.last_message_at, b.last_message_at))
+  const wishItems = [...(wishes ?? [])]
+    .filter(item => Boolean(item.archived_at) === archiveView)
+    .sort((a, b) => byNewest(a.created_at, b.created_at))
+  const unreadWishes = (wishes ?? []).filter(
+    item => !item.archived_at && !item.read_at
+  ).length
+
+  const withArchive = (next: URLSearchParams) => {
+    if (archiveView) {
+      next.set("archive", "1")
+    }
+    return next
+  }
 
   const setTab = (value: string | null) => {
     const next = new URLSearchParams()
+    withArchive(next)
     if (value === "wishes") {
       next.set("tab", "wishes")
       if (selectedWishId) {
@@ -97,6 +163,40 @@ export default function FeedbackInboxPage() {
       next.set("thread", selectedThreadId)
     }
     setParams(next, {replace: true})
+  }
+
+  const setArchiveView = (archived: boolean) => {
+    const next = new URLSearchParams()
+    if (tab === "wishes") {
+      next.set("tab", "wishes")
+    }
+    if (archived) {
+      next.set("archive", "1")
+    }
+    setParams(next, {replace: true})
+  }
+
+  const markDone = (kind: "thread" | "wish", id: string) => {
+    const task =
+      kind === "thread" ? archiveThread(id).unwrap() : archiveWish(id).unwrap()
+    void task
+      .then(() => {
+        const next = new URLSearchParams()
+        next.set("archive", "1")
+        if (kind === "wish") {
+          next.set("tab", "wishes")
+          next.set("wish", id)
+        } else {
+          next.set("thread", id)
+        }
+        setParams(next, {replace: true})
+      })
+      .catch(() => {
+        notifications.show({
+          message: t("feedback.mark_done_error"),
+          color: "red"
+        })
+      })
   }
 
   return (
@@ -115,12 +215,24 @@ export default function FeedbackInboxPage() {
           </Tabs.Tab>
         </Tabs.List>
       </Tabs>
+      <SegmentedControl
+        value={archiveView ? "archive" : "active"}
+        onChange={value => setArchiveView(value === "archive")}
+        data={[
+          {label: t("feedback.list_active"), value: "active"},
+          {label: t("feedback.list_archive"), value: "archive"}
+        ]}
+      />
       {tab === "wishes" ? (
         <div className={classes.body}>
           <div className={classes.list}>
             {wishItems.length === 0 ? (
               <Text c="dimmed" p="md">
-                {t("feedback.inbox_wishes_empty")}
+                {t(
+                  archiveView
+                    ? "feedback.inbox_wishes_archive_empty"
+                    : "feedback.inbox_wishes_empty"
+                )}
               </Text>
             ) : (
               wishItems.map(item => (
@@ -132,7 +244,7 @@ export default function FeedbackInboxPage() {
                     const next = new URLSearchParams()
                     next.set("tab", "wishes")
                     next.set("wish", item.id)
-                    setParams(next, {replace: true})
+                    setParams(withArchive(next), {replace: true})
                   }}
                 >
                   <span className={classes.itemTitle}>
@@ -157,22 +269,36 @@ export default function FeedbackInboxPage() {
               <div className={classes.wish}>
                 <Group justify="space-between" wrap="nowrap" align="flex-start">
                   <Text fw={650}>{wish.subject}</Text>
-                  <Button
-                    variant="subtle"
-                    color="red"
-                    size="compact-sm"
-                    leftSection={<IconTrash size={14} />}
-                    onClick={() =>
-                      setPendingDelete({kind: "wish", id: selectedWishId})
-                    }
-                  >
-                    {t("feedback.delete_wish")}
-                  </Button>
+                  <Group gap="xs" wrap="nowrap">
+                    {wish.archived_at ? null : (
+                      <Button
+                        variant="light"
+                        size="compact-sm"
+                        leftSection={<IconCheck size={14} />}
+                        loading={archivingWish}
+                        onClick={() => markDone("wish", selectedWishId)}
+                      >
+                        {t("feedback.mark_done")}
+                      </Button>
+                    )}
+                    <Button
+                      variant="subtle"
+                      color="red"
+                      size="compact-sm"
+                      leftSection={<IconTrash size={14} />}
+                      onClick={() =>
+                        setPendingDelete({kind: "wish", id: selectedWishId})
+                      }
+                    >
+                      {t("feedback.delete_wish")}
+                    </Button>
+                  </Group>
                 </Group>
                 <Text size="sm" c="dimmed">
                   {wish.author_name}
                   {" · "}
                   {formatApiDateTimeCompact(wish.created_at)}
+                  {wish.archived_at ? ` · ${t("feedback.archived_wish")}` : ""}
                 </Text>
                 <Text className={classes.wishBody}>{wish.body}</Text>
               </div>
@@ -188,7 +314,11 @@ export default function FeedbackInboxPage() {
           <div className={classes.list}>
             {items.length === 0 ? (
               <Text c="dimmed" p="md">
-                {t("feedback.inbox_empty")}
+                {t(
+                  archiveView
+                    ? "feedback.inbox_archive_empty"
+                    : "feedback.inbox_empty"
+                )}
               </Text>
             ) : (
               items.map(item => (
@@ -199,7 +329,7 @@ export default function FeedbackInboxPage() {
                   onClick={() => {
                     const next = new URLSearchParams()
                     next.set("thread", item.id)
-                    setParams(next, {replace: true})
+                    setParams(withArchive(next), {replace: true})
                   }}
                 >
                   <span className={classes.itemTitle}>
@@ -227,18 +357,36 @@ export default function FeedbackInboxPage() {
                   wrap="nowrap"
                 >
                   <Text fw={650}>{detail.username}</Text>
-                  <Button
-                    variant="subtle"
-                    color="red"
-                    size="compact-sm"
-                    leftSection={<IconTrash size={14} />}
-                    onClick={() =>
-                      setPendingDelete({kind: "thread", id: selectedThreadId})
-                    }
-                  >
-                    {t("feedback.delete_chat")}
-                  </Button>
+                  <Group gap="xs" wrap="nowrap">
+                    {detail.archived_at ? null : (
+                      <Button
+                        variant="light"
+                        size="compact-sm"
+                        leftSection={<IconCheck size={14} />}
+                        loading={archivingThread}
+                        onClick={() => markDone("thread", selectedThreadId)}
+                      >
+                        {t("feedback.mark_done")}
+                      </Button>
+                    )}
+                    <Button
+                      variant="subtle"
+                      color="red"
+                      size="compact-sm"
+                      leftSection={<IconTrash size={14} />}
+                      onClick={() =>
+                        setPendingDelete({kind: "thread", id: selectedThreadId})
+                      }
+                    >
+                      {t("feedback.delete_chat")}
+                    </Button>
+                  </Group>
                 </Group>
+                {detail.archived_at ? (
+                  <Text size="sm" c="dimmed" px={8} pb={8}>
+                    {t("feedback.archived_chat")}
+                  </Text>
+                ) : null}
                 <FeedbackThreadView
                   messages={detail.messages}
                   mineIsStaff
@@ -301,12 +449,13 @@ export default function FeedbackInboxPage() {
               const target = pendingDelete
               const previousParams = new URLSearchParams(params)
               if (target.kind === "thread" && selectedThreadId === target.id) {
-                setParams(new URLSearchParams(), {replace: true})
+                const next = new URLSearchParams()
+                setParams(withArchive(next), {replace: true})
               }
               if (target.kind === "wish" && selectedWishId === target.id) {
                 const next = new URLSearchParams()
                 next.set("tab", "wishes")
-                setParams(next, {replace: true})
+                setParams(withArchive(next), {replace: true})
               }
               const task =
                 target.kind === "thread"

@@ -627,8 +627,8 @@ function FeedbackBlock() {
   const {t} = useTranslation()
   const {data: threads} = useGetFeedbackThreadsQuery()
   const {data: wishes} = useGetFeedbackWishesQuery()
-  const chats = threads ?? []
-  const wishRows = wishes ?? []
+  const chats = (threads ?? []).filter(row => !row.archived_at)
+  const wishRows = (wishes ?? []).filter(row => !row.archived_at)
   return (
     <HomeCard id="feedback" moreTo="/feedback">
       {chats.length === 0 && wishRows.length === 0 ? (
