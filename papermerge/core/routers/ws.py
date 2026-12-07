@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 from uuid import UUID
 
@@ -35,6 +36,65 @@ async def resolve_ws_user_id(
             )
             return UUID(str(user.id))
     return None
+
+
+async def _until_disconnect(websocket: WebSocket) -> None:
+    """Block until the client goes away.
+
+    A closed browser tab is invisible to a loop that only sleeps and queries
+    the database: Starlette raises WebSocketDisconnect on the next receive or
+    send, not during sleep. One abandoned socket per folder view used to poll
+    Postgres every two seconds until the process was restarted.
+    """
+    try:
+        while True:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                return
+    except WebSocketDisconnect:
+        return
+
+
+async def stream_notification_updates(
+    websocket: WebSocket,
+    user_id: UUID,
+    *,
+    last_marker: tuple[int, str] | None = None,
+    poll_interval: float = 2.0,
+) -> None:
+    if last_marker is None:
+        last_marker = await notifications_marker(user_id)
+    watcher = asyncio.create_task(
+        _until_disconnect(websocket), name="ws-disconnect"
+    )
+    try:
+        while True:
+            try:
+                # shield: a timeout must not cancel the receive waiting for
+                # the close frame.
+                await asyncio.wait_for(asyncio.shield(watcher), timeout=poll_interval)
+                return
+            except asyncio.TimeoutError:
+                pass
+            if watcher.done():
+                return
+            current_marker = await notifications_marker(user_id)
+            if current_marker != last_marker:
+                last_marker = current_marker
+                await websocket.send_text(
+                    json.dumps({"type": "notifications_updated", "payload": {}})
+                )
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+    finally:
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
 
 
 async def notifications_marker(user_id: UUID) -> tuple[int, str]:
@@ -87,22 +147,6 @@ async def ws_notifications(websocket: WebSocket):
     except WebSocketDisconnect:
         return
 
-    try:
-        while True:
-            await asyncio.sleep(2)
-            current_marker = await notifications_marker(user_id)
-            if current_marker != last_marker:
-                last_marker = current_marker
-                try:
-                    await websocket.send_text(
-                        json.dumps({"type": "notifications_updated", "payload": {}})
-                    )
-                except WebSocketDisconnect:
-                    return
-    except WebSocketDisconnect:
-        return
-    except Exception:
-        try:
-            await websocket.close()
-        except Exception:
-            pass
+    await stream_notification_updates(
+        websocket, user_id, last_marker=last_marker
+    )

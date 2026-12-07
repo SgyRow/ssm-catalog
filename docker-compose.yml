@@ -1,7 +1,9 @@
 # Production-oriented Compose stack.
 # Log rotation, resource limits, health checks, Redis persistence, and
 # scheduled backups — tunables in .env (see .env.dev).
-# Default limits sum to ~4.1 GB RAM (fits Docker Desktop with a 4–6 GB VM).
+# Default limits sum to ~6.3 GB RAM. Each service sets memswap_limit equal
+# to its memory limit so a full container is OOM-killed and restarted
+# instead of filling host swap (that is what made the whole machine crawl).
 
 x-logging: &default-logging
   driver: json-file
@@ -33,6 +35,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     shm_size: 256mb
+    memswap_limit: ${DB_MEM_LIMIT:-768M}
     stop_grace_period: 30s
     healthcheck:
       test: pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
@@ -72,6 +75,7 @@ services:
       - redisdata:/data
     ports:
       - "127.0.0.1:6379:6379"
+    memswap_limit: ${REDIS_MEM_LIMIT:-256M}
     stop_grace_period: 10s
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -125,6 +129,7 @@ services:
       PAPERMERGE__MAIN__GOTENBERG_URL: http://gotenberg:3000
     volumes:
       - ./media:/var/media/pmg
+    memswap_limit: ${APP_MEM_LIMIT:-1G}
     stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8000/api/probe/ || exit 1"]
@@ -161,6 +166,12 @@ services:
       # 20s default; without a higher limit the first DOCX upload returns 503.
       - "--api-timeout=300s"
       - "--libreoffice-start-timeout=120s"
+      # LibreOffice and Chromium stay resident for the life of the container
+      # unless told to exit when idle. Over a long uptime that RSS climbs
+      # until the cgroup limit and the container starts swapping.
+      - "--libreoffice-idle-shutdown-timeout=10m"
+      - "--chromium-idle-shutdown-timeout=10m"
+    memswap_limit: ${GOTENBERG_MEM_LIMIT:-1G}
     stop_grace_period: 15s
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:3000/health || exit 1"]
@@ -172,7 +183,7 @@ services:
       resources:
         limits:
           cpus: "${GOTENBERG_CPU_LIMIT:-0.5}"
-          memory: "${GOTENBERG_MEM_LIMIT:-512M}"
+          memory: "${GOTENBERG_MEM_LIMIT:-1G}"
         reservations:
           cpus: "0.25"
           memory: 256M
@@ -198,9 +209,21 @@ services:
     # bind :8983, and index_worker used to abort the whole `compose up`.
     healthcheck:
       disable: true
+    # Heap is SOLR_JAVA_MEM (-Xmx768m). The container limit has to cover
+    # heap + metaspace + native; without it Solr is the only service that
+    # can grow without bound for the whole uptime.
+    memswap_limit: ${SOLR_MEM_LIMIT:-2G}
     command:
       - solr-precreate
       - papermerge
+    deploy:
+      resources:
+        limits:
+          cpus: "${SOLR_CPU_LIMIT:-1}"
+          memory: "${SOLR_MEM_LIMIT:-2G}"
+        reservations:
+          cpus: "0.25"
+          memory: 512M
 
   index_worker:
     <<: *common
@@ -228,6 +251,11 @@ services:
       - -c
       - "${INDEX_WORKER_CONCURRENCY:-1}"
       - --loglevel=info
+      # Recycle the child after a batch of index jobs so PDF libraries
+      # cannot keep the worker near its memory cap for weeks.
+      - --max-tasks-per-child
+      - "${INDEX_WORKER_MAX_TASKS_PER_CHILD:-50}"
+    memswap_limit: ${INDEX_WORKER_MEM_LIMIT:-1G}
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f '[c]elery' >/dev/null || exit 1"]
       interval: 30s
@@ -245,7 +273,7 @@ services:
       resources:
         limits:
           cpus: "${INDEX_WORKER_CPU_LIMIT:-0.5}"
-          memory: "${INDEX_WORKER_MEM_LIMIT:-512M}"
+          memory: "${INDEX_WORKER_MEM_LIMIT:-1G}"
         reservations:
           cpus: "0.25"
           memory: 256M
@@ -274,6 +302,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    memswap_limit: 128M
     deploy:
       resources:
         limits:
