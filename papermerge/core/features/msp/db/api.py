@@ -78,8 +78,9 @@ async def update_msp_type(
 
     ``sections`` is the full ordered list. Existing ids are renamed and
     reordered; missing ids are deleted; items without an id are created.
-    Measure instances keep their own section bodies; titles of still-linked
-    sections follow the type when renamed.
+    Measure instances keep their own section bodies and their own titles.
+    A type rename is copied only onto sections that still show the previous
+    template title, so a name edited on one measure stays there.
     """
     msp_type = await get_msp_type(db_session, msp_type_id)
     if msp_type is None:
@@ -102,11 +103,18 @@ async def update_msp_type(
             sid = item.id
             if sid is not None and sid in existing:
                 section = existing[sid]
-                if section.title != title:
+                old_title = section.title
+                if old_title != title:
                     section.title = title
+                    # Measures that still show the template title follow the
+                    # rename. A title edited on one measure stays on that
+                    # measure and is not copied onto the others.
                     stmt = (
                         update(orm.MspSection)
-                        .where(orm.MspSection.type_section_id == section.id)
+                        .where(
+                            orm.MspSection.type_section_id == section.id,
+                            orm.MspSection.title == old_title,
+                        )
                         .values(title=title)
                     )
                     await db_session.execute(stmt)
@@ -191,17 +199,23 @@ async def delete_msp_type(db_session: AsyncSession, msp_type_id: UUID) -> None:
 # --------------------------------------------------------------------------- #
 # Measures (меры МСП)
 # --------------------------------------------------------------------------- #
+def _inputs_own_structure(inputs: list[MspSectionInput]) -> bool:
+    """True when the client is saving this measure's own section list."""
+    return any(inp.persist for inp in inputs)
+
+
 async def _sections_from_inputs(
     db_session: AsyncSession,
     msp_type: orm.MspType,
     inputs: list[MspSectionInput],
 ) -> list[orm.MspSection]:
-    """Build MspSection rows (non-empty only) from the supplied inputs.
+    """Build MspSection rows from the supplied inputs.
 
-    Titles come from the type's section definitions unless the input supplies
-    its own ``title`` — then the section is renamed for this measure only
-    (the type is not touched). A snapshot of the title is stored on the
-    section so a measure keeps rendering even if the type changes.
+    Order in ``inputs`` is the order of this measure. Titles are stored on
+    the section itself: a rename here does not change the type or any other
+    measure. A section with an empty body is stored only when ``persist`` is
+    set, so the measure can keep a not-yet-filled section in its own list.
+    Without ``persist``, an empty body still means "not part of the measure".
 
     ``hidden`` is passed through: hidden sections keep their text but are
     not rendered in the measure view or PDF.
@@ -210,26 +224,28 @@ async def _sections_from_inputs(
     type_sections_by_title = {ts.title: ts for ts in msp_type.sections}
 
     result: list[orm.MspSection] = []
-    for i, inp in enumerate(inputs):
+    for inp in inputs:
         body = sanitize_msp_html((inp.body or "").strip())
-        if is_empty_body(body):
-            # Empty section = "not needed" — do not store it.
-            continue
         ts = None
         if inp.type_section_id is not None:
             ts = type_sections.get(inp.type_section_id)
-        if ts is None:
-            ts = type_sections_by_title.get(inp.title)
+        elif not inp.persist:
+            # Older clients identify a template section by its title.
+            # A persisted row with no type id is a section of this measure only.
+            ts = type_sections_by_title.get(inp.title.strip())
         # A non-empty input title renames the section for this measure only;
         # otherwise the type section title is used (snapshot).
         title = inp.title.strip() or (ts.title if ts is not None else "")
-        sort_order = ts.sort_order if ts is not None else i
+        if not title:
+            continue
+        if is_empty_body(body) and not inp.persist:
+            continue
         result.append(
             orm.MspSection(
                 title=title,
                 body=body,
                 hidden=inp.hidden,
-                sort_order=sort_order,
+                sort_order=len(result),
                 type_section_id=ts.id if ts is not None else None,
             )
         )
@@ -262,7 +278,11 @@ async def create_msp(
         db_session, parent_id=folder.id
     )
 
-    msp = orm.Msp(node_id=folder.id, msp_type_id=msp_type_id)
+    msp = orm.Msp(
+        node_id=folder.id,
+        msp_type_id=msp_type_id,
+        sections_custom=_inputs_own_structure(sections),
+    )
     db_session.add(msp)
     await db_session.flush()
 
@@ -330,6 +350,8 @@ async def update_msp(
         return None
 
     if sections is not None:
+        if _inputs_own_structure(sections):
+            msp.sections_custom = True
         msp_type = await get_msp_type(db_session, msp.msp_type_id)
         new_sections = await _sections_from_inputs(db_session, msp_type, sections)
         # Replace the sections through the relationship so the ORM stays

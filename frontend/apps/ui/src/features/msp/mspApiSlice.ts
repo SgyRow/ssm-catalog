@@ -35,6 +35,8 @@ export type Msp = {
   title: string
   msp_type_id: string
   msp_type_name: string
+  /** Stored sections are this measure's own list, not the live type template. */
+  sections_custom: boolean
   sections: MspSection[]
   created_at: string
   updated_at: string
@@ -58,6 +60,12 @@ export type MspSectionInput = {
   body?: string | null
   /** Hide the section in this measure only (the text is still stored). */
   hidden?: boolean
+  /**
+   * Keep the section on this measure even when the body is empty, and treat
+   * the array order as this measure's own order. Other measures are not
+   * changed.
+   */
+  persist?: boolean
 }
 
 export type NewMspInput = {

@@ -89,12 +89,17 @@ class MspSectionInput(BaseModel):
 
     ``hidden`` hides the section from the measure view/PDF for this measure
     only; the text is still stored.
+
+    ``persist`` keeps the section even when ``body`` is empty, so this
+    measure can remember a section it has not filled in yet. The list order
+    is the section order of this measure alone.
     """
 
     type_section_id: UUID | None = None
     title: str = Field(default="", max_length=300)
     body: str | None = None
     hidden: bool = False
+    persist: bool = False
 
 
 class MspSectionRead(BaseModel):
@@ -126,6 +131,9 @@ class MspRead(BaseModel):
     title: str
     msp_type_id: UUID
     msp_type_name: str
+    # The stored sections are this measure's own list, not a live view of
+    # the type template.
+    sections_custom: bool = False
     sections: list[MspSectionRead] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
