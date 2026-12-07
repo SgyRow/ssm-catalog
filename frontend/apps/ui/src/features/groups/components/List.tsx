@@ -57,6 +57,10 @@ export default function GroupsList() {
       const pageSize = parseInt(value)
 
       dispatch(lastPageSizeUpdate(pageSize))
+      // Reset to the first page: the current page number may no longer
+      // exist with the new page size (e.g. page 3 of 10/page list becomes
+      // out of range when the page size grows to 25).
+      setPage(1)
       setPageSize(pageSize)
     }
   }
