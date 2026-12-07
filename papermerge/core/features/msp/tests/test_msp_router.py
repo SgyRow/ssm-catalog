@@ -522,3 +522,139 @@ async def test_normative_registry_and_links(
     ).one_or_none()
     assert still is not None
     assert still.parent_id == federal_id
+
+
+async def test_measure_sections_are_edited_independently(
+    auth_api_client, db_session, user
+):
+    """Reorder, add and delete on one measure leave the other measure and the type."""
+    client = auth_api_client.test_client
+
+    resp = await client.post(
+        "/msp/types",
+        json={
+            "name": "ЕДК-состав",
+            "sections": [{"title": "Приём"}, {"title": "Назначение"}, {"title": "Размер"}],
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    type_id = resp.json()["id"]
+    by_title = {s["title"]: s["id"] for s in resp.json()["sections"]}
+
+    def _sections(order, extra=None):
+        rows = [
+            {
+                "type_section_id": by_title[title],
+                "title": title,
+                "body": f"Текст {title}",
+                "persist": True,
+            }
+            for title in order
+        ]
+        if extra:
+            rows.extend(extra)
+        return rows
+
+    async def _create(title, order):
+        created = await client.post(
+            "/msp/",
+            json={
+                "parent_id": str(user.home_folder_id),
+                "title": title,
+                "msp_type_id": type_id,
+                "sections": _sections(order),
+            },
+        )
+        assert created.status_code == 201, created.text
+        return created.json()
+
+    first = await _create("Мера А", ["Приём", "Назначение", "Размер"])
+    second = await _create("Мера Б", ["Приём", "Назначение", "Размер"])
+    assert first["sections_custom"] is True
+    assert [s["title"] for s in first["sections"]] == ["Приём", "Назначение", "Размер"]
+
+    # Reorder, rename, drop one template section, keep an empty one, add a custom one.
+    resp = await client.put(
+        f"/msp/{first['id']}",
+        json={
+            "sections": [
+                {
+                    "type_section_id": by_title["Размер"],
+                    "title": "Размер выплаты",
+                    "body": "Текст Размер",
+                    "persist": True,
+                },
+                {
+                    "type_section_id": by_title["Приём"],
+                    "title": "Приём в мере А",
+                    "body": "",
+                    "persist": True,
+                },
+                {
+                    "title": "Особые условия",
+                    "body": "Только в мере А",
+                    "persist": True,
+                },
+            ]
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    edited = resp.json()
+    assert edited["sections_custom"] is True
+    assert [s["title"] for s in edited["sections"]] == [
+        "Размер выплаты",
+        "Приём в мере А",
+        "Особые условия",
+    ]
+    assert [s["sort_order"] for s in edited["sections"]] == [0, 1, 2]
+    assert edited["sections"][1]["body"] in (None, "")
+    assert edited["sections"][2]["type_section_id"] is None
+    assert edited["sections"][2]["body"] == "Только в мере А"
+
+    from papermerge.core.features.msp.db import api as msp_api
+    from papermerge.core.features.msp.pdf import build_msp_html
+
+    stored = await msp_api.get_msp(db_session, first["id"])
+    html_doc = build_msp_html(stored, "Мера А")
+    assert "Особые условия" in html_doc
+    assert "Только в мере А" in html_doc
+    assert "Размер выплаты" in html_doc
+    # The empty section is remembered on the measure but not printed.
+    assert ">Приём<" not in html_doc
+
+    resp = await client.get(f"/msp/{second['id']}")
+    assert resp.status_code == 200, resp.text
+    untouched = resp.json()
+    assert [s["title"] for s in untouched["sections"]] == ["Приём", "Назначение", "Размер"]
+    assert untouched["sections"][0]["body"] == "Текст Приём"
+
+    # Renaming the type section updates only measures that still use that title.
+    resp = await client.patch(
+        f"/msp/types/{type_id}",
+        json={
+            "sections": [
+                {"id": by_title["Приём"], "title": "Приём документов"},
+                {"id": by_title["Назначение"], "title": "Назначение"},
+                {"id": by_title["Размер"], "title": "Размер"},
+            ]
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert [s["title"] for s in resp.json()["sections"]] == [
+        "Приём документов",
+        "Назначение",
+        "Размер",
+    ]
+
+    resp = await client.get(f"/msp/{first['id']}")
+    assert [s["title"] for s in resp.json()["sections"]] == [
+        "Размер выплаты",
+        "Приём в мере А",
+        "Особые условия",
+    ]
+    resp = await client.get(f"/msp/{second['id']}")
+    assert [s["title"] for s in resp.json()["sections"]] == [
+        "Приём документов",
+        "Назначение",
+        "Размер",
+    ]

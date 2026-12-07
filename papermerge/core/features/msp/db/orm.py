@@ -93,6 +93,11 @@ class Msp(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), insert_default=func.now(), onupdate=func.now(), nullable=False
     )
+    # Once true, ``sections`` is this measure's own list (order, additions,
+    # removals). The measure type is only the starting template.
+    sections_custom: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
     msp_type: Mapped["MspType"] = relationship(lazy="selectin")
     sections: Mapped[list["MspSection"]] = relationship(
@@ -121,9 +126,11 @@ class MspSection(Base):
     Only sections whose text is non-empty are stored, so empty sections are
     simply "not needed" and are never rendered.
 
-    The title is a per-measure snapshot: it may be renamed for this measure
-    only (the type/template is not touched). ``hidden`` sections keep their
-    text but are not shown in the measure view or PDF.
+    The title, order and presence are per measure. Renaming, reordering,
+    adding or removing a section here does not change the type or any other
+    measure. ``hidden`` sections keep their text but are not shown in the
+    measure view or PDF. A row with an empty body is kept only so this
+    measure remembers the section; it is not rendered.
     """
 
     __tablename__ = "msp_sections"

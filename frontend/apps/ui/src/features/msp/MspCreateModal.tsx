@@ -1,5 +1,10 @@
 import {isEmptyMspBody} from "@/features/msp/html"
-import {MspRichTextEditor} from "@/features/msp/MspRichText"
+import MeasureSectionEditor from "@/features/msp/MeasureSectionEditor"
+import {
+  draftHasUntitledContent,
+  draftsToInputs,
+  type MeasureSectionDraft
+} from "@/features/msp/measureSectionDraft"
 import {
   useCreateMspMutation,
   useCreateMspTypeMutation,
@@ -22,7 +27,6 @@ import {
   Paper,
   Select,
   Stack,
-  Switch,
   Tabs,
   Text,
   TextInput
@@ -135,52 +139,29 @@ function CreateMspTab({
 
   const [typeId, setTypeId] = useState<string>("")
   const [title, setTitle] = useState("")
-  const [bodies, setBodies] = useState<Record<string, string>>({})
-  // Per-measure section state: a renamed title and visibility — these apply
-  // to this measure only, the type (template) is not changed.
-  const [titles, setTitles] = useState<Record<string, string>>({})
-  const [hiddenMap, setHiddenMap] = useState<Record<string, boolean>>({})
+  const [drafts, setDrafts] = useState<MeasureSectionDraft[]>([])
 
   const type = useMemo(
     () => (types ?? []).find(x => x.id === typeId) ?? null,
     [types, typeId]
   )
 
-  const sections = type?.sections ?? []
-
   const onTypeChange = (value: string | null) => {
     const next = value ?? ""
     setTypeId(next)
-    // Reset per-section state: keep only sections of the newly selected type.
-    const nextBodies: Record<string, string> = {}
-    const nextTitles: Record<string, string> = {}
-    const nextHidden: Record<string, boolean> = {}
     const nextType = (types ?? []).find(x => x.id === next)
-    for (const s of nextType?.sections ?? []) {
-      nextBodies[s.id] = ""
-      nextTitles[s.id] = s.title
-      nextHidden[s.id] = false
-    }
-    setBodies(nextBodies)
-    setTitles(nextTitles)
-    setHiddenMap(nextHidden)
+    setDrafts(
+      (nextType?.sections ?? []).map(section => ({
+        key: section.id,
+        type_section_id: section.id,
+        title: section.title,
+        body: "",
+        hidden: false
+      }))
+    )
   }
 
-  const onBodyChange = (sectionId: string, value: string) => {
-    setBodies(prev => ({...prev, [sectionId]: value}))
-  }
-
-  const onTitleChange = (sectionId: string, value: string) => {
-    setTitles(prev => ({...prev, [sectionId]: value}))
-  }
-
-  const onHiddenChange = (sectionId: string, value: boolean) => {
-    setHiddenMap(prev => ({...prev, [sectionId]: value}))
-  }
-
-  const filledCount = sections.filter(
-    s => !isEmptyMspBody(bodies[s.id] ?? "")
-  ).length
+  const filledCount = drafts.filter(s => !isEmptyMspBody(s.body)).length
 
   const canSubmit =
     !!typeId && title.trim().length > 0 && filledCount > 0 && !isLoading
@@ -189,25 +170,22 @@ function CreateMspTab({
     if (!type) {
       return
     }
-    const sectionInputs = sections
-      .filter(s => !isEmptyMspBody(bodies[s.id] ?? ""))
-      .map(s => ({
-        type_section_id: s.id,
-        title: (titles[s.id] ?? s.title).trim(),
-        body: bodies[s.id],
-        hidden: hiddenMap[s.id] ?? false
-      }))
+    if (draftHasUntitledContent(drafts)) {
+      notifications.show({
+        message: t("msp.form.section_needs_title"),
+        color: "red"
+      })
+      return
+    }
     try {
       await createMsp({
         parent_id,
         title: title.trim(),
         msp_type_id: typeId,
-        sections: sectionInputs
+        sections: draftsToInputs(drafts)
       }).unwrap()
       setTitle("")
-      setBodies({})
-      setTitles({})
-      setHiddenMap({})
+      setDrafts([])
       setTypeId("")
       onDone()
     } catch (error) {
@@ -247,69 +225,11 @@ function CreateMspTab({
           <Text size="sm" c="dimmed" mb="xs">
             {t("msp.form.sections_hint")}
           </Text>
-          <Text size="xs" c="dimmed" mb="sm">
-            {t("msp.form.rename_hint")}
-          </Text>
-          <Accordion
+          <MeasureSectionEditor
             key={typeId}
-            multiple
-            defaultValue={[]}
-            chevronPosition="left"
-            variant="separated"
-          >
-            {sections.map(section => (
-              <Accordion.Item key={section.id} value={section.id}>
-                <Accordion.Control>
-                  <Group justify="space-between" wrap="nowrap" gap="sm">
-                    <Text size="sm" fw={600}>
-                      {(titles[section.id] ?? section.title).trim() ||
-                        section.title}
-                    </Text>
-                    {isEmptyMspBody(bodies[section.id] ?? "") ? (
-                      <Text size="xs" c="dimmed">
-                        {t("msp.form.empty_section")}
-                      </Text>
-                    ) : hiddenMap[section.id] ? (
-                      <Text size="xs" c="dimmed">
-                        {t("msp.form.hidden_section")}
-                      </Text>
-                    ) : (
-                      <Text size="xs" c="dimmed">
-                        {t("msp.form.filled_section")}
-                      </Text>
-                    )}
-                  </Group>
-                </Accordion.Control>
-                <Accordion.Panel>
-                  <TextInput
-                    label={t("msp.form.section_title")}
-                    placeholder={section.title}
-                    value={titles[section.id] ?? section.title}
-                    onChange={e =>
-                      onTitleChange(section.id, e.currentTarget.value)
-                    }
-                    mb="xs"
-                  />
-                  <Group mb="xs">
-                    <Switch
-                      size="sm"
-                      label={t("msp.form.visible")}
-                      labelPosition="right"
-                      checked={hiddenMap[section.id] ?? false}
-                      onChange={e =>
-                        onHiddenChange(section.id, e.target.checked)
-                      }
-                    />
-                  </Group>
-                  <MspRichTextEditor
-                    value={bodies[section.id] ?? ""}
-                    placeholder={t("msp.form.body_placeholder")}
-                    onChange={html => onBodyChange(section.id, html)}
-                  />
-                </Accordion.Panel>
-              </Accordion.Item>
-            ))}
-          </Accordion>
+            drafts={drafts}
+            onChange={setDrafts}
+          />
         </div>
       ) : (
         <Text size="sm" c="dimmed">

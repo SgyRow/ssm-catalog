@@ -21,6 +21,7 @@ from papermerge.core.db.engine import get_db
 from papermerge.core.features.auth import get_current_user, scopes
 from papermerge.core.features.msp import pdf as msp_pdf
 from papermerge.core.features.msp.db import api, orm
+from papermerge.core.features.msp.htmlutil import is_empty_body
 from papermerge.core.features.msp.schema import (
     NewMsp,
     NewMspType,
@@ -82,6 +83,19 @@ async def _node_title(db_session: AsyncSession, node_id: UUID) -> str:
     return (await db_session.execute(stmt)).scalar_one_or_none() or ""
 
 
+def _filled_section_content(sections) -> dict:
+    """Title and body of sections that actually have text.
+
+    Empty rows exist only to remember a measure's own section list. They
+    are not a content change for people watching the measure.
+    """
+    return {
+        s.type_section_id: (s.title, s.body or "")
+        for s in sections
+        if s.type_section_id and not is_empty_body(s.body or "")
+    }
+
+
 def _msp_read(msp: orm.Msp, title: str) -> MspRead:
     return MspRead(
         id=msp.id,
@@ -89,6 +103,7 @@ def _msp_read(msp: orm.Msp, title: str) -> MspRead:
         title=title,
         msp_type_id=msp.msp_type_id,
         msp_type_name=msp.msp_type.name if msp.msp_type else "",
+        sections_custom=msp.sections_custom,
         sections=[
             MspSectionRead(
                 id=s.id,
@@ -815,11 +830,7 @@ async def update_msp(
         user_id=user.id,
     )
     old_title = await _node_title(db_session, msp.node_id)
-    old_sections = {
-        s.type_section_id: (s.title, s.body or "")
-        for s in msp.sections
-        if s.type_section_id
-    }
+    old_sections = _filled_section_content(msp.sections)
     updated = await api.update_msp(
         db_session, msp_id=msp_id, title=payload.title, sections=payload.sections
     )
@@ -828,11 +839,7 @@ async def update_msp(
     title = await _node_title(db_session, updated.node_id)
     changed_type_section_ids = []
     if payload.sections is not None:
-        new_sections = {
-            s.type_section_id: (s.title, s.body or "")
-            for s in updated.sections
-            if s.type_section_id
-        }
+        new_sections = _filled_section_content(updated.sections)
         for key in set(old_sections) | set(new_sections):
             if key and old_sections.get(key) != new_sections.get(key):
                 changed_type_section_ids.append(key)

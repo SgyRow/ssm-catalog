@@ -1,6 +1,12 @@
 import {isEmptyMspBody} from "@/features/msp/html"
-import {MspRichTextEditor, MspRichTextView} from "@/features/msp/MspRichText"
+import MeasureSectionEditor from "@/features/msp/MeasureSectionEditor"
+import {MspRichTextView} from "@/features/msp/MspRichText"
 import MspNormativeSection from "@/features/msp/MspNormativeSection"
+import {
+  draftHasUntitledContent,
+  draftsToInputs,
+  type MeasureSectionDraft
+} from "@/features/msp/measureSectionDraft"
 import {
   downloadMspPdf,
   useGetMspTypeQuery,
@@ -29,7 +35,6 @@ import {
   Paper,
   Skeleton,
   Stack,
-  Switch,
   Text,
   TextInput,
   ThemeIcon
@@ -63,13 +68,7 @@ type ChildNav = {
   state?: unknown
 }
 
-type EditField = {
-  key: string
-  type_section_id: string | null
-  title: string
-  body: string
-  hidden: boolean
-}
+type EditField = MeasureSectionDraft
 
 function NodeRow({
   row,
@@ -417,6 +416,18 @@ function MspFolderSection({
 }
 
 function buildEditFields(msp: Msp, mspType: MspType | undefined): EditField[] {
+  if (msp.sections_custom) {
+    return [...msp.sections]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(section => ({
+        key: section.id,
+        type_section_id: section.type_section_id,
+        title: section.title,
+        body: section.body ?? "",
+        hidden: section.hidden
+      }))
+  }
+
   const byTypeId = new Map(
     msp.sections
       .filter(s => s.type_section_id)
@@ -492,11 +503,9 @@ export default function MspView({
   const [downloading, setDownloading] = useState(false)
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(msp.title)
-  const [bodies, setBodies] = useState<Record<string, string>>({})
-  // Per-measure draft state: renamed section titles and section visibility.
-  // These apply to this measure only (the type/template is not changed).
-  const [titles, setTitles] = useState<Record<string, string>>({})
-  const [hiddenMap, setHiddenMap] = useState<Record<string, boolean>>({})
+  // This measure's own section list. Reorder, add and delete stay here.
+  const [draft, setDraft] = useState<EditField[]>([])
+  const [draftDirty, setDraftDirty] = useState(false)
 
   // The standard folders get their own slots in the layout: the normative
   // one is shown above all sections, the information one below them.
@@ -511,82 +520,43 @@ export default function MspView({
   )
 
   const {data: mspType} = useGetMspTypeQuery(msp.msp_type_id, {
-    skip: !canEdit && !editing
+    skip: Boolean(msp.sections_custom) || !canEdit
   })
   const [updateMsp, {isLoading: saving}] = useUpdateMspMutation()
 
-  const editFields = useMemo(
-    () => buildEditFields(msp, mspType),
-    [msp, mspType]
-  )
-
-  // Sections hidden for this measure are not rendered in the read view.
+  // Sections hidden or still empty are not rendered in the read view.
   const visibleSections = useMemo(
-    () => (msp.sections ?? []).filter(s => !s.hidden),
+    () =>
+      (msp.sections ?? []).filter(
+        s => !s.hidden && !isEmptyMspBody(s.body ?? "")
+      ),
     [msp.sections]
   )
 
   useEffect(() => {
-    if (!editing) {
+    if (!editing || draftDirty || msp.sections_custom) {
       return
     }
-    setBodies(prev => {
-      const next = {...prev}
-      let changed = false
-      for (const field of editFields) {
-        if (!(field.key in next)) {
-          next[field.key] = field.body
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-    setTitles(prev => {
-      const next = {...prev}
-      let changed = false
-      for (const field of editFields) {
-        if (!(field.key in next)) {
-          next[field.key] = field.title
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-    setHiddenMap(prev => {
-      const next = {...prev}
-      let changed = false
-      for (const field of editFields) {
-        if (!(field.key in next)) {
-          next[field.key] = field.hidden
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-  }, [editing, editFields])
+    setDraft(buildEditFields(msp, mspType))
+  }, [editing, draftDirty, msp, mspType])
 
   const startEdit = () => {
     setTitle(msp.title)
-    const nextBodies: Record<string, string> = {}
-    const nextTitles: Record<string, string> = {}
-    const nextHidden: Record<string, boolean> = {}
-    for (const field of buildEditFields(msp, mspType)) {
-      nextBodies[field.key] = field.body
-      nextTitles[field.key] = field.title
-      nextHidden[field.key] = field.hidden
-    }
-    setBodies(nextBodies)
-    setTitles(nextTitles)
-    setHiddenMap(nextHidden)
+    setDraft(buildEditFields(msp, mspType))
+    setDraftDirty(false)
     setEditing(true)
   }
 
   const cancelEdit = () => {
     setEditing(false)
     setTitle(msp.title)
-    setBodies({})
-    setTitles({})
-    setHiddenMap({})
+    setDraft([])
+    setDraftDirty(false)
+  }
+
+  const onDraftChange = (next: EditField[]) => {
+    setDraftDirty(true)
+    setDraft(next)
   }
 
   const onSave = async () => {
@@ -594,16 +564,18 @@ export default function MspView({
     if (!trimmedTitle) {
       return
     }
+    if (draftHasUntitledContent(draft)) {
+      notifications.show({
+        message: t("msp.form.section_needs_title"),
+        color: "red"
+      })
+      return
+    }
     try {
       await updateMsp({
         msp_id: msp.id,
         title: trimmedTitle,
-        sections: editFields.map(field => ({
-          type_section_id: field.type_section_id,
-          title: (titles[field.key] ?? field.title).trim(),
-          body: bodies[field.key] ?? "",
-          hidden: hiddenMap[field.key] ?? field.hidden
-        }))
+        sections: draftsToInputs(draft)
       }).unwrap()
       setEditing(false)
       notifications.show({message: t("msp.view.saved"), color: "green"})
@@ -706,80 +678,7 @@ export default function MspView({
               childNav={childNav}
               canEdit
             />
-            <Text size="xs" c="dimmed">
-              {t("msp.form.rename_hint")}
-            </Text>
-            <Accordion
-              multiple
-              defaultValue={[]}
-              chevronPosition="left"
-              variant="separated"
-            >
-              {editFields.map(field => (
-                <Accordion.Item key={field.key} value={field.key}>
-                  <Accordion.Control>
-                    <Group justify="space-between" wrap="nowrap" gap="sm">
-                      <Text size="sm" fw={600}>
-                        {(titles[field.key] ?? field.title).trim() || field.title}
-                      </Text>
-                      {isEmptyMspBody(bodies[field.key] ?? "") ? (
-                        <Text size="xs" c="dimmed">
-                          {t("msp.form.empty_section")}
-                        </Text>
-                      ) : hiddenMap[field.key] ? (
-                        <Text size="xs" c="dimmed">
-                          {t("msp.form.hidden_section")}
-                        </Text>
-                      ) : (
-                        <Text size="xs" c="dimmed">
-                          {t("msp.form.filled_section")}
-                        </Text>
-                      )}
-                    </Group>
-                  </Accordion.Control>
-                  <Accordion.Panel>
-                    <TextInput
-                      label={t("msp.form.section_title")}
-                      placeholder={field.title}
-                      value={titles[field.key] ?? field.title}
-                      onChange={e => {
-                        const value = e.target.value
-                        setTitles(prev => ({
-                          ...prev,
-                          [field.key]: value
-                        }))
-                      }}
-                      mb="xs"
-                    />
-                    <Group mb="xs">
-                      <Switch
-                        size="sm"
-                        label={t("msp.form.visible")}
-                        labelPosition="right"
-                        checked={hiddenMap[field.key] ?? field.hidden}
-                        onChange={e => {
-                          const next = e.target.checked
-                          setHiddenMap(prev => ({
-                            ...prev,
-                            [field.key]: next
-                          }))
-                        }}
-                      />
-                    </Group>
-                    <MspRichTextEditor
-                      value={bodies[field.key] ?? ""}
-                      placeholder={t("msp.form.body_placeholder")}
-                      onChange={html =>
-                        setBodies(prev => ({
-                          ...prev,
-                          [field.key]: html
-                        }))
-                      }
-                    />
-                  </Accordion.Panel>
-                </Accordion.Item>
-              ))}
-            </Accordion>
+            <MeasureSectionEditor drafts={draft} onChange={onDraftChange} />
           </Stack>
           <Group justify="flex-end" className={classes.footer}>
             <Button variant="default" onClick={cancelEdit} disabled={saving}>
