@@ -134,3 +134,54 @@ async def test_stand_files_move_into_measure_folder(
     assert still_there is None
     section_after = await db_session.get(nodes_orm.Node, section_id)
     assert section_after is not None and section_after.deleted_at is None
+
+
+@pytest.mark.asyncio
+async def test_measure_without_stand_files_gets_no_folder(
+    db_session: AsyncSession, make_user
+):
+    user = await make_user("stands_empty")
+    root_id, group_id, err = await portal_dbapi.ensure_portal_bootstrap(db_session)
+    assert err is None and root_id and group_id
+
+    msp_type = await msp_api.create_msp_type(
+        db_session,
+        NewMspType(name=f"Пустые стенды-{uuid.uuid4().hex[:8]}", sections=[]),
+    )
+    await db_session.commit()
+
+    measure_title = "Мера без материалов на стенд"
+    msp, node_id, create_err = await msp_api.create_msp(
+        db_session,
+        parent_id=user.home_folder_id,
+        title=measure_title,
+        msp_type_id=msp_type.id,
+        sections=[MspSectionInput(title="Приём", body="Текст")],
+    )
+    assert create_err is None and msp is not None and node_id is not None
+    assert msp.stand_folder_id is None
+
+    stats = await ensure_stand_layout(db_session)
+    await db_session.commit()
+    assert stats.skipped is None
+
+    refreshed = await msp_api.get_msp(db_session, msp.id)
+    assert refreshed is not None and refreshed.stand_folder_id is None
+
+    section_id = uuid.UUID(stats.section_id)
+    titles = set(
+        (
+            await db_session.scalars(
+                select(nodes_orm.Node.title).where(
+                    nodes_orm.Node.parent_id == section_id,
+                    nodes_orm.Node.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    assert measure_title not in titles
+
+    renamed = await msp_api.update_msp(
+        db_session, msp_id=msp.id, title="Мера без стенда переименована"
+    )
+    assert renamed is not None and renamed.stand_folder_id is None
