@@ -40,14 +40,28 @@ import {
   IconTrash,
   IconUpload
 } from "@tabler/icons-react"
-import {useMemo, useRef, useState} from "react"
+import {useEffect, useMemo, useRef, useState} from "react"
 import {useSelector} from "react-redux"
-import {Link, useNavigate} from "react-router-dom"
+import {Link, useLocation, useNavigate} from "react-router-dom"
 import {useTranslation} from "react-i18next"
+
+function folderIdFromHash(hash: string): string | null {
+  if (!hash.startsWith("#folder-")) {
+    return null
+  }
+  try {
+    return decodeURIComponent(hash.slice(1))
+  } catch {
+    return hash.slice(1)
+  }
+}
 
 export default function HandbookPage() {
   const {t} = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const folderHashId = folderIdFromHash(location.hash)
   const user = useSelector(selectCurrentUser) as UserDetails | null
   const canManage =
     Boolean(user?.is_superuser) ||
@@ -91,6 +105,45 @@ export default function HandbookPage() {
     }
     return map
   }, [data, folders])
+
+  const listReady = !isLoading && !foldersLoading && !error && !foldersError
+  const targetFolderPresent = folders.some(
+    folder => `folder-${folder.id}` === folderHashId
+  )
+
+  // The home page links to /handbook#folder-<id>. The list lives in an
+  // overflow container and arrives after the query, so the browser hash
+  // never lands on the folder by itself.
+  useEffect(() => {
+    if (!folderHashId || !listReady || !targetFolderPresent) {
+      return
+    }
+    let cancelled = false
+    const align = () => {
+      if (cancelled) {
+        return
+      }
+      const root = scrollRef.current
+      const el = document.getElementById(folderHashId)
+      if (!root || !el || !root.contains(el)) {
+        return
+      }
+      const top =
+        el.getBoundingClientRect().top -
+        root.getBoundingClientRect().top +
+        root.scrollTop
+      root.scrollTo({top: Math.max(0, top - 8)})
+    }
+    align()
+    const frame = requestAnimationFrame(align)
+    // Router and accordion layout can reset scroll after the first paint.
+    const timer = window.setTimeout(align, 0)
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [folderHashId, listReady, targetFolderPresent])
 
   const onCreate = async (folderId: string | null = null) => {
     const created = await createArticle({
@@ -273,7 +326,7 @@ export default function HandbookPage() {
 
   return (
     <div className={classes.page}>
-      <Stack className={classes.scroll} p="md" gap="md">
+      <Stack ref={scrollRef} className={classes.scroll} p="md" gap="md">
         <Group justify="space-between" align="center">
           <Title order={3}>{t("handbook.title")}</Title>
           {canManage ? (
