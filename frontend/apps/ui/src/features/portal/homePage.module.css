@@ -130,7 +130,22 @@
 .cardBody {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
+  position: relative;
+}
+
+.cardBody > [data-home-item]:last-child > .row,
+.cardBody > [data-home-item]:last-child > .newsArticle {
+  border-bottom-color: transparent;
+}
+
+.measure {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .cardHead {
@@ -175,10 +190,6 @@ button.more {
   border-bottom: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
 }
 
-.newsArticle:last-child {
-  border-bottom: 0;
-}
-
 .sectionHead {
   display: flex;
   align-items: center;
@@ -199,9 +210,19 @@ button.more {
 }
 
 .pager {
+  box-sizing: border-box;
   display: flex;
   justify-content: center;
-  padding: 10px 12px 12px;
+  align-items: center;
+  flex: none;
+  height: 48px;
+  overflow: hidden;
+  padding: 0 8px;
+  border-top: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+}
+
+.pager :global(.mantine-Pagination-root) {
+  flex-wrap: nowrap;
 }
 
 .folderIcon {
@@ -250,10 +271,6 @@ button.more {
   font-size: 14px;
   color: inherit;
   text-decoration: none;
-}
-
-.row:last-child {
-  border-bottom: 0;
 }
 
 .row:hover {
