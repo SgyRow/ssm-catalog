@@ -6,6 +6,10 @@ Layout under the portal root:
   - "<measure title>"
     - files that used to sit in the measure's "На стенды" folder
 
+A measure folder is created only when that measure already has one, or
+when legacy stand files need a place to land. Measures with no stand
+files do not get an empty folder.
+
 ``ensure_stand_layout`` is idempotent and runs on every container start.
 """
 
@@ -287,20 +291,23 @@ async def _move_children(
     return len(ids)
 
 
-async def _retire_source_if_empty(
-    db_session: AsyncSession, source_id: UUID
-) -> bool:
-    left = (
+async def _live_child_count(db_session: AsyncSession, parent_id: UUID) -> int:
+    return (
         await db_session.execute(
             select(func.count())
             .select_from(nodes_orm.Node)
             .where(
-                nodes_orm.Node.parent_id == source_id,
+                nodes_orm.Node.parent_id == parent_id,
                 nodes_orm.Node.deleted_at.is_(None),
             )
         )
     ).scalar_one()
-    if left:
+
+
+async def _retire_source_if_empty(
+    db_session: AsyncSession, source_id: UUID
+) -> bool:
+    if await _live_child_count(db_session, source_id):
         return False
     await db_session.execute(
         update(nodes_orm.Node)
@@ -321,8 +328,49 @@ async def relocate_measure_stands(
     if err or section_id is None or group_id is None:
         return 0, 0
 
+    desired = (title or "Мера").strip() or "Мера"
+    sources = await _stand_sources(db_session, msp.node_id)
+    pending = 0
+    for source_id in sources:
+        pending += await _live_child_count(db_session, source_id)
+
+    linked = msp.stand_folder_id
+    live_linked = False
+    if linked is not None and linked != msp.node_id and linked != section_id:
+        linked_node = await db_session.get(nodes_orm.Node, linked)
+        live_linked = (
+            linked_node is not None
+            and linked_node.deleted_at is None
+            and linked_node.ctype == "folder"
+        )
+
+    # Do not materialize an empty folder. Link an existing unowned one,
+    # otherwise leave the measure out of the stand section.
+    if not live_linked and pending == 0:
+        existing = await find_folder_id_by_title(
+            db_session,
+            parent_id=section_id,
+            title=desired,
+            user_id=None,
+            group_id=group_id,
+            trashed=False,
+        )
+        reusable = False
+        if existing is not None and existing != msp.node_id:
+            other_owner = (
+                await db_session.execute(
+                    select(msp_orm.Msp.id).where(
+                        msp_orm.Msp.stand_folder_id == existing,
+                        msp_orm.Msp.id != msp.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            reusable = other_owner is None
+        if not reusable:
+            return 0, 0
+
     folder_id = await _ensure_measure_folder(
-        db_session, msp, (title or "Мера").strip() or "Мера", section_id, group_id
+        db_session, msp, desired, section_id, group_id
     )
     await _assign_title(db_session, folder_id, (title or "Мера").strip() or "Мера")
 
@@ -404,6 +452,10 @@ async def _sweep_orphan_sources(
             or measure.id == section_id
         ):
             continue
+        if await _live_child_count(db_session, node.id) == 0:
+            if await _retire_source_if_empty(db_session, node.id):
+                retired += 1
+            continue
         title = (measure.title or "").strip() or "Мера"
         target_id = await _folder_for_title(
             db_session, section_id, group_id, title
@@ -417,7 +469,7 @@ async def _sweep_orphan_sources(
 
 
 async def ensure_stand_layout(db_session: AsyncSession) -> StandLayoutStats:
-    """Create the section and one folder per measure; move legacy files.
+    """Create the section and stand folders that have materials; move legacy files.
 
     Does not commit — the caller owns the transaction.
     """
