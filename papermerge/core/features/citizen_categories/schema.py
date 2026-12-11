@@ -38,3 +38,16 @@ class CitizenCategoryFolderOut(BaseModel):
 
 class SetFolderCategoriesIn(BaseModel):
     category_ids: list[UUID]
+
+
+class CitizenCategoryMspOut(BaseModel):
+    """A social-support measure that can be linked to a citizen category."""
+
+    msp_id: UUID
+    node_id: UUID
+    title: str
+    msp_type_name: str
+
+
+class LinkCategoryFoldersIn(BaseModel):
+    node_ids: list[UUID] = Field(min_length=1)
