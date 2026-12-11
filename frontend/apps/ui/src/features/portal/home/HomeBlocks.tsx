@@ -442,13 +442,17 @@ function HandbookBlock() {
     const folders = [...(handbookFolders ?? [])].sort(
       (a, b) => a.sort_order - b.sort_order || a.title.localeCompare(b.title)
     )
+    const folderIds = new Set(folders.map(folder => folder.id))
     const counts = new Map<string, number>()
     for (const article of articles) {
-      if (!article.folder_id) {
+      if (!article.folder_id || !folderIds.has(article.folder_id)) {
         continue
       }
       counts.set(article.folder_id, (counts.get(article.folder_id) ?? 0) + 1)
     }
+    const loose = articles.filter(
+      article => !article.folder_id || !folderIds.has(article.folder_id)
+    )
     return [
       ...folders.map(folder => ({
         kind: "folder" as const,
@@ -456,7 +460,7 @@ function HandbookBlock() {
         title: folder.title,
         count: counts.get(folder.id) ?? 0
       })),
-      ...[...articles]
+      ...[...loose]
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
         .map(article => ({
           kind: "item" as const,
