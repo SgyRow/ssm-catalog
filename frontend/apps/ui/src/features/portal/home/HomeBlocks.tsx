@@ -29,18 +29,139 @@ import {
 } from "@/features/feedback/feedbackApiSlice"
 import {drop_extension, formatNodeDisplayTitle} from "@/utils"
 import {formatApiDateTimeCompact} from "@/utils/formatDateTime"
-import {Button, Text, TextInput} from "@mantine/core"
+import {Button, Pagination, Text, TextInput} from "@mantine/core"
 import {
   IconBookmark,
   IconFolder,
   IconStar,
   IconUsersGroup
 } from "@tabler/icons-react"
-import {type FormEvent, type ReactNode, useMemo, useState} from "react"
+import {
+  isValidElement,
+  type FormEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react"
 import {Link, useNavigate} from "react-router-dom"
 import {useTranslation} from "react-i18next"
 
-const NEWS_LIMIT = 8
+const NEWS_FETCH = 48
+const PAGER_HEIGHT = 48
+
+function sameStarts(left: number[], right: number[]) {
+  if (left.length !== right.length) {
+    return false
+  }
+  return left.every((value, index) => value === right[index])
+}
+
+function markItem(node: ReactNode): ReactNode {
+  const key = isValidElement(node) ? node.key : null
+  return (
+    <div data-home-item="" key={key}>
+      {node}
+    </div>
+  )
+}
+
+function FittedList<T>({
+  items,
+  renderItem,
+  empty,
+  prefix
+}: {
+  items: T[]
+  renderItem: (item: T) => ReactNode
+  empty: ReactNode
+  prefix?: ReactNode
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+  const [page, setPage] = useState(1)
+  const [starts, setStarts] = useState<number[]>([0])
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    const measure = measureRef.current
+    const card = body?.parentElement
+    if (!body || !measure || !card) {
+      return
+    }
+    const head = card.firstElementChild as HTMLElement | null
+    const fixedHeight = [
+      ...body.querySelectorAll<HTMLElement>(":scope > [data-home-fixed]")
+    ].reduce((sum, node) => sum + node.offsetHeight, 0)
+    const nodes = [
+      ...measure.querySelectorAll<HTMLElement>(":scope > [data-home-item]")
+    ]
+    const pack = (available: number) => {
+      const next = [0]
+      if (nodes.length === 0 || available <= 0) {
+        return next
+      }
+      let used = 0
+      for (let index = 0; index < nodes.length; index += 1) {
+        const height = nodes[index].offsetHeight
+        const pageStart = next[next.length - 1]
+        if (index > pageStart && used + height > available) {
+          next.push(index)
+          used = height
+        } else {
+          used += height
+        }
+      }
+      return next
+    }
+    const full = card.clientHeight - (head?.offsetHeight ?? 0) - fixedHeight
+    let next = pack(full)
+    if (next.length > 1) {
+      next = pack(full - PAGER_HEIGHT)
+    }
+    setStarts(prev => (sameStarts(prev, next) ? prev : next))
+  })
+
+  const pageCount = Math.max(1, starts.length)
+  const current = Math.min(page, pageCount)
+  const start = starts[current - 1] ?? 0
+  const end = starts[current] ?? items.length
+
+  return (
+    <>
+      <div className={classes.cardBody} ref={bodyRef}>
+        <div className={classes.measure} ref={measureRef} aria-hidden="true" inert>
+          {items.map(item => markItem(renderItem(item)))}
+        </div>
+        {prefix ? <div data-home-fixed="">{prefix}</div> : null}
+        {items.length === 0
+          ? empty
+          : items.slice(start, end).map(item => markItem(renderItem(item)))}
+      </div>
+      <BlockPager page={current} pages={pageCount} onChange={setPage} />
+    </>
+  )
+}
+
+function BlockPager({
+  page,
+  pages,
+  onChange
+}: {
+  page: number
+  pages: number
+  onChange: (page: number) => void
+}) {
+  if (pages <= 1) {
+    return null
+  }
+  return (
+    <div className={classes.pager}>
+      <Pagination size="sm" value={page} total={pages} onChange={onChange} />
+    </div>
+  )
+}
 
 export function HomeBlock({id, targets}: {id: BlockId; targets: HomeTargets}) {
   switch (id) {
@@ -103,11 +224,15 @@ function HomeCard({
   id,
   moreTo,
   moreOnClick,
+  footer,
+  plain = false,
   children
 }: {
   id: BlockId
   moreTo?: string | null
   moreOnClick?: () => void
+  footer?: ReactNode
+  plain?: boolean
   children: ReactNode
 }) {
   const {t} = useTranslation()
@@ -131,7 +256,8 @@ function HomeCard({
           </button>
         ) : null}
       </div>
-      <div className={classes.cardBody}>{children}</div>
+      {plain ? children : <div className={classes.cardBody}>{children}</div>}
+      {footer}
     </section>
   )
 }
@@ -140,23 +266,23 @@ function NewsBlock({targets}: {targets: HomeTargets}) {
   const {t} = useTranslation()
   const {data: feed} = useGetPortalFeedQuery({
     page: 1,
-    page_size: NEWS_LIMIT,
+    page_size: NEWS_FETCH,
     section: "active"
   })
   const items = feed?.items ?? []
   return (
-    <HomeCard id="news" moreTo="/portal/feed">
-      {items.length === 0 ? (
-        <div className={classes.empty}>{t("portal.feed_empty")}</div>
-      ) : (
-        items.map(item => (
+    <HomeCard id="news" moreTo="/portal/feed" plain>
+      <FittedList
+        items={items}
+        empty={<div className={classes.empty}>{t("portal.feed_empty")}</div>}
+        renderItem={item => (
           <NewsPreview
             key={item.id}
             item={item}
             documentNavState={targets.documentNavState}
           />
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -271,18 +397,20 @@ function AlertsBlock() {
   }, [alerts, t])
   const unreadCount = rows.filter(row => row.unread).length
   return (
-    <HomeCard id="alerts" moreOnClick={() => openNotificationsMenu()}>
-      {unreadCount > 0 ? (
-        <div className={classes.alertBanner}>
-          <span className={classes.badge}>
-            {t("home.alerts_badge", {count: unreadCount})}
-          </span>
-        </div>
-      ) : null}
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("library.empty_notifications")}</div>
-      ) : (
-        rows.map(row => (
+    <HomeCard id="alerts" moreOnClick={() => openNotificationsMenu()} plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("library.empty_notifications")}</div>}
+        prefix={
+          unreadCount > 0 ? (
+            <div className={classes.alertBanner}>
+              <span className={classes.badge}>
+                {t("home.alerts_badge", {count: unreadCount})}
+              </span>
+            </div>
+          ) : null
+        }
+        renderItem={row => (
           <Link
             key={row.id}
             className={classes.alert}
@@ -299,8 +427,8 @@ function AlertsBlock() {
               <span className={classes.alertMeta}>{row.meta}</span>
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -339,11 +467,11 @@ function HandbookBlock() {
     ]
   }, [handbook, handbookFolders])
   return (
-    <HomeCard id="handbook" moreTo="/handbook">
-      {entries.length === 0 ? (
-        <div className={classes.empty}>{t("handbook.empty")}</div>
-      ) : (
-        entries.map(entry =>
+    <HomeCard id="handbook" moreTo="/handbook" plain>
+      <FittedList
+        items={entries}
+        empty={<div className={classes.empty}>{t("handbook.empty")}</div>}
+        renderItem={entry =>
           entry.kind === "folder" ? (
             <Link
               key={`folder-${entry.id}`}
@@ -370,8 +498,8 @@ function HandbookBlock() {
               </span>
             </Link>
           )
-        )
-      )}
+        }
+      />
     </HomeCard>
   )
 }
@@ -387,11 +515,11 @@ function CategoriesBlock() {
     [citizenCategories]
   )
   return (
-    <HomeCard id="categories" moreTo="/citizen-categories">
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("citizen_categories.empty")}</div>
-      ) : (
-        rows.map(cat => (
+    <HomeCard id="categories" moreTo="/citizen-categories" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("citizen_categories.empty")}</div>}
+        renderItem={cat => (
           <Link key={cat.id} className={classes.row} to={`/citizen-categories/${cat.id}`}>
             <IconUsersGroup className={classes.catIcon} size={18} stroke={1.8} />
             <span className={classes.grow}>
@@ -401,8 +529,8 @@ function CategoriesBlock() {
               </span>
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -412,11 +540,11 @@ function FavoritesBlock() {
   const {data: favorites} = useGetLibraryFavoritesQuery()
   const rows = (favorites ?? []).filter(row => !row.in_trash)
   return (
-    <HomeCard id="favorites" moreTo="/library/favorites">
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("library.empty_favorites")}</div>
-      ) : (
-        rows.map(row => (
+    <HomeCard id="favorites" moreTo="/library/favorites" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("library.empty_favorites")}</div>}
+        renderItem={row => (
           <Link key={libraryItemKey(row)} className={classes.row} to={libraryItemHref(row)}>
             <IconStar className={classes.star} size={18} fill="currentColor" />
             <span className={classes.grow}>
@@ -430,8 +558,8 @@ function FavoritesBlock() {
               </span>
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -441,11 +569,11 @@ function ServicesBlock() {
   const {data} = useGetExternalServicesQuery()
   const rows = [...(data ?? [])].sort((a, b) => a.sort_index - b.sort_index)
   return (
-    <HomeCard id="services" moreTo="/services">
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("services.empty")}</div>
-      ) : (
-        rows.map(row => (
+    <HomeCard id="services" moreTo="/services" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("services.empty")}</div>}
+        renderItem={row => (
           <a
             key={row.id}
             className={classes.row}
@@ -458,8 +586,8 @@ function ServicesBlock() {
               <span className={classes.sub}>{row.url}</span>
             </span>
           </a>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -509,11 +637,11 @@ function FolderBlock({
   )
   const rows = (data?.items ?? []).filter(row => !foldersOnly || row.ctype === "folder")
   return (
-    <HomeCard id={id} moreTo={moreTo}>
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("home.block.empty_folder")}</div>
-      ) : (
-        rows.map(row => (
+    <HomeCard id={id} moreTo={moreTo} plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("home.block.empty_folder")}</div>}
+        renderItem={row => (
           <Link
             key={row.id}
             className={classes.row}
@@ -534,8 +662,8 @@ function FolderBlock({
               </span>
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -545,11 +673,11 @@ function RecentBlock() {
   const {data} = useGetLibraryRecentQuery()
   const rows = (data ?? []).filter(row => !row.in_trash)
   return (
-    <HomeCard id="recent" moreTo="/library/recent">
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("library.empty_recent")}</div>
-      ) : (
-        rows.map(row => (
+    <HomeCard id="recent" moreTo="/library/recent" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("library.empty_recent")}</div>}
+        renderItem={row => (
           <Link
             key={`${row.node_id}-${row.viewed_at}`}
             className={classes.row}
@@ -560,8 +688,8 @@ function RecentBlock() {
               <span className={classes.sub}>{formatApiDateTimeCompact(row.viewed_at)}</span>
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -571,11 +699,11 @@ function WatchedBlock() {
   const {data} = useGetLibraryWatchedQuery()
   const rows = (data ?? []).filter(row => !row.in_trash)
   return (
-    <HomeCard id="watched" moreTo="/library/watched">
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("library.empty_watched")}</div>
-      ) : (
-        rows.map(row => (
+    <HomeCard id="watched" moreTo="/library/watched" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("library.empty_watched")}</div>}
+        renderItem={row => (
           <Link key={libraryItemKey(row)} className={classes.row} to={libraryItemHref(row)}>
             <IconStar className={classes.star} size={18} stroke={1.8} />
             <span className={classes.grow}>
@@ -587,8 +715,8 @@ function WatchedBlock() {
               </span>
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -600,11 +728,11 @@ function TagsBlock() {
     a.name.localeCompare(b.name, undefined, {sensitivity: "base"})
   )
   return (
-    <HomeCard id="tags" moreTo="/tags">
-      {rows.length === 0 ? (
-        <div className={classes.empty}>{t("tags.list.empty")}</div>
-      ) : (
-        rows.map(tag => (
+    <HomeCard id="tags" moreTo="/tags" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("tags.list.empty")}</div>}
+        renderItem={tag => (
           <Link key={tag.id} className={classes.row} to={`/tags/${tag.id}`}>
             <span
               className={classes.swatch}
@@ -617,8 +745,8 @@ function TagsBlock() {
               {tag.description ? <span className={classes.sub}>{tag.description}</span> : null}
             </span>
           </Link>
-        ))
-      )}
+        )}
+      />
     </HomeCard>
   )
 }
@@ -629,33 +757,44 @@ function FeedbackBlock() {
   const {data: wishes} = useGetFeedbackWishesQuery()
   const chats = (threads ?? []).filter(row => !row.archived_at)
   const wishRows = (wishes ?? []).filter(row => !row.archived_at)
+  const rows = [
+    ...chats.map(row => ({kind: "chat" as const, row})),
+    ...wishRows.map(row => ({kind: "wish" as const, row}))
+  ]
   return (
-    <HomeCard id="feedback" moreTo="/feedback">
-      {chats.length === 0 && wishRows.length === 0 ? (
-        <div className={classes.empty}>{t("feedback.inbox_empty")}</div>
-      ) : (
-        <>
-          {chats.map(row => (
-            <Link key={row.id} className={classes.row} to={`/feedback?thread=${row.id}`}>
+    <HomeCard id="feedback" moreTo="/feedback" plain>
+      <FittedList
+        items={rows}
+        empty={<div className={classes.empty}>{t("feedback.inbox_empty")}</div>}
+        renderItem={item =>
+          item.kind === "chat" ? (
+            <Link
+              key={item.row.id}
+              className={classes.row}
+              to={`/feedback?thread=${item.row.id}`}
+            >
               <span className={classes.grow}>
-                {row.username}
-                <span className={classes.sub}>{row.last_preview}</span>
+                {item.row.username}
+                <span className={classes.sub}>{item.row.last_preview}</span>
               </span>
-              {row.unread_for_staff > 0 ? (
-                <span className={classes.badge}>{row.unread_for_staff}</span>
+              {item.row.unread_for_staff > 0 ? (
+                <span className={classes.badge}>{item.row.unread_for_staff}</span>
               ) : null}
             </Link>
-          ))}
-          {wishRows.map(row => (
-            <Link key={row.id} className={classes.row} to={`/feedback?wish=${row.id}`}>
+          ) : (
+            <Link
+              key={item.row.id}
+              className={classes.row}
+              to={`/feedback?wish=${item.row.id}`}
+            >
               <span className={classes.grow}>
-                {row.subject}
-                <span className={classes.sub}>{row.author_name}</span>
+                {item.row.subject}
+                <span className={classes.sub}>{item.row.author_name}</span>
               </span>
             </Link>
-          ))}
-        </>
-      )}
+          )
+        }
+      />
     </HomeCard>
   )
 }
