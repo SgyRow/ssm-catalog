@@ -16,6 +16,13 @@ export type CitizenCategoryFolder = {
   updated_at: string
 }
 
+export type CitizenCategoryMsp = {
+  msp_id: string
+  node_id: string
+  title: string
+  msp_type_name: string
+}
+
 const injected = apiSlice.injectEndpoints({
   endpoints: builder => ({
     getCitizenCategories: builder.query<CitizenCategory[], void>({
@@ -57,7 +64,44 @@ const injected = apiSlice.injectEndpoints({
     >({
       query: categoryId => `/citizen-categories/${categoryId}/folders`,
       providesTags: (_res, _err, categoryId) => [
-        {type: "CitizenCategoryFolders", id: categoryId}
+        {type: "CitizenCategoryFolders", id: categoryId},
+        {type: "CitizenCategoryFolders", id: "LIST"}
+      ]
+    }),
+    listLinkableMsps: builder.query<CitizenCategoryMsp[], void>({
+      query: () => "/citizen-categories/msps",
+      providesTags: [{type: "Msp", id: "LIST"}]
+    }),
+    linkCitizenCategoryFolders: builder.mutation<
+      CitizenCategoryFolder[],
+      {categoryId: string; nodeIds: string[]}
+    >({
+      query: ({categoryId, nodeIds}) => ({
+        url: `/citizen-categories/${categoryId}/folders`,
+        method: "POST",
+        body: {node_ids: nodeIds}
+      }),
+      invalidatesTags: (_res, _err, {categoryId, nodeIds}) => [
+        {type: "CitizenCategoryFolders", id: categoryId},
+        {type: "CitizenCategory", id: "LIST"},
+        ...nodeIds.map(id => ({
+          type: "FolderCitizenCategories" as const,
+          id
+        }))
+      ]
+    }),
+    unlinkCitizenCategoryFolder: builder.mutation<
+      void,
+      {categoryId: string; nodeId: string}
+    >({
+      query: ({categoryId, nodeId}) => ({
+        url: `/citizen-categories/${categoryId}/folders/${nodeId}`,
+        method: "DELETE"
+      }),
+      invalidatesTags: (_res, _err, {categoryId, nodeId}) => [
+        {type: "CitizenCategoryFolders", id: categoryId},
+        {type: "CitizenCategory", id: "LIST"},
+        {type: "FolderCitizenCategories", id: nodeId}
       ]
     }),
     getFolderCitizenCategories: builder.query<CitizenCategory[], string>({
@@ -90,6 +134,9 @@ export const {
   useUpdateCitizenCategoryMutation,
   useDeleteCitizenCategoryMutation,
   useGetCitizenCategoryFoldersQuery,
+  useListLinkableMspsQuery,
+  useLinkCitizenCategoryFoldersMutation,
+  useUnlinkCitizenCategoryFolderMutation,
   useGetFolderCitizenCategoriesQuery,
   useSetFolderCitizenCategoriesMutation
 } = injected

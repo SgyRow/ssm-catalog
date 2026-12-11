@@ -107,6 +107,19 @@ async def delete_citizen_category(
     return Response(status_code=204)
 
 
+@router.get("/msps", response_model=list[cc_schema.CitizenCategoryMspOut])
+async def list_linkable_msps(
+    user: Annotated[
+        schema.User,
+        Security(get_current_user, scopes=[scopes.CITIZEN_CATEGORY_UPDATE]),
+    ],
+    db_session: AsyncSession = Depends(get_db),
+) -> list[cc_schema.CitizenCategoryMspOut]:
+    items = await cc_dbapi.list_linkable_msps(db_session, user_id=user.id)
+    await db_session.commit()
+    return items
+
+
 @router.get(
     "/{category_id}/folders",
     response_model=list[cc_schema.CitizenCategoryFolderOut],
@@ -126,6 +139,78 @@ async def list_citizen_category_folders(
         raise HTTP404NotFound()
     await db_session.commit()
     return items
+
+
+@router.post(
+    "/{category_id}/folders",
+    response_model=list[cc_schema.CitizenCategoryFolderOut],
+)
+async def link_citizen_category_folders(
+    category_id: UUID,
+    payload: cc_schema.LinkCategoryFoldersIn,
+    user: Annotated[
+        schema.User,
+        Security(get_current_user, scopes=[scopes.CITIZEN_CATEGORY_UPDATE]),
+    ],
+    db_session: AsyncSession = Depends(get_db),
+) -> list[cc_schema.CitizenCategoryFolderOut]:
+    for node_id in dict.fromkeys(payload.node_ids):
+        await dbapi_common.require_node_perm(
+            db_session,
+            node_id=node_id,
+            codename=scopes.NODE_UPDATE,
+            user_id=user.id,
+        )
+    items, error = await cc_dbapi.link_category_folders(
+        db_session, category_id, list(payload.node_ids)
+    )
+    if error == "not_found":
+        raise HTTP404NotFound()
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+    await lib_ts_api.add_audit(
+        db_session,
+        user_id=user.id,
+        action="citizen_category_folder_link",
+        resource_type="citizen_category",
+        resource_id=category_id,
+    )
+    await db_session.commit()
+    return items
+
+
+@router.delete(
+    "/{category_id}/folders/{node_id}",
+    status_code=204,
+    response_class=Response,
+)
+async def unlink_citizen_category_folder(
+    category_id: UUID,
+    node_id: UUID,
+    user: Annotated[
+        schema.User,
+        Security(get_current_user, scopes=[scopes.CITIZEN_CATEGORY_UPDATE]),
+    ],
+    db_session: AsyncSession = Depends(get_db),
+) -> Response:
+    await dbapi_common.require_node_perm(
+        db_session,
+        node_id=node_id,
+        codename=scopes.NODE_UPDATE,
+        user_id=user.id,
+    )
+    error = await cc_dbapi.unlink_category_folder(db_session, category_id, node_id)
+    if error == "not_found":
+        raise HTTP404NotFound()
+    await lib_ts_api.add_audit(
+        db_session,
+        user_id=user.id,
+        action="citizen_category_folder_unlink",
+        resource_type="citizen_category",
+        resource_id=category_id,
+    )
+    await db_session.commit()
+    return Response(status_code=204)
 
 
 @router.get(

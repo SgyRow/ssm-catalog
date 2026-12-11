@@ -12,6 +12,7 @@ from papermerge.core.features.citizen_categories.db.orm import (
     CitizenCategory,
     CitizenCategoryFolder,
 )
+from papermerge.core.features.msp.db.orm import Msp, MspType
 from papermerge.core.features.nodes.visibility import can_view_node
 
 
@@ -233,3 +234,101 @@ async def set_folder_categories(
         db_session.add(CitizenCategoryFolder(category_id=cid, node_id=node_id))
     await db_session.flush()
     return await get_folder_categories(db_session, node_id), None
+
+
+async def list_linkable_msps(
+    db_session: AsyncSession, *, user_id: UUID
+) -> list[schema.CitizenCategoryMspOut]:
+    """Measures the user may attach to a citizen category."""
+    rows = await db_session.execute(
+        select(Msp.id, Msp.node_id, orm.Node.title, MspType.name)
+        .join(orm.Node, orm.Node.id == Msp.node_id)
+        .join(MspType, MspType.id == Msp.msp_type_id)
+        .where(
+            orm.Node.deleted_at.is_(None),
+            orm.Node.ctype == "folder",
+        )
+        .order_by(orm.Node.title)
+    )
+    out: list[schema.CitizenCategoryMspOut] = []
+    for msp_id, node_id, title, type_name in rows.all():
+        if not await can_view_node(db_session, node_id=node_id, user_id=user_id):
+            continue
+        out.append(
+            schema.CitizenCategoryMspOut(
+                msp_id=msp_id,
+                node_id=node_id,
+                title=title,
+                msp_type_name=type_name,
+            )
+        )
+    return out
+
+
+async def link_category_folders(
+    db_session: AsyncSession,
+    category_id: UUID,
+    node_ids: list[UUID],
+) -> tuple[list[schema.CitizenCategoryFolderOut] | None, str | None]:
+    """Attach folders to a category without changing their other categories."""
+    cat = await db_session.scalar(
+        select(CitizenCategory).where(CitizenCategory.id == category_id)
+    )
+    if cat is None:
+        return None, "not_found"
+
+    unique_ids = list(dict.fromkeys(node_ids))
+    folders: list[orm.Node] = []
+    for node_id in unique_ids:
+        folder = await _ensure_folder_node(db_session, node_id)
+        if folder is None:
+            return None, "not_found"
+        folders.append(folder)
+
+    already = set(
+        (
+            await db_session.scalars(
+                select(CitizenCategoryFolder.node_id).where(
+                    CitizenCategoryFolder.category_id == category_id,
+                    CitizenCategoryFolder.node_id.in_(unique_ids),
+                )
+            )
+        ).all()
+    )
+    for folder in folders:
+        if folder.id in already:
+            continue
+        db_session.add(
+            CitizenCategoryFolder(category_id=category_id, node_id=folder.id)
+        )
+    await db_session.flush()
+    return [
+        schema.CitizenCategoryFolderOut(
+            node_id=folder.id,
+            title=folder.title,
+            updated_at=folder.updated_at,
+        )
+        for folder in folders
+    ], None
+
+
+async def unlink_category_folder(
+    db_session: AsyncSession, category_id: UUID, node_id: UUID
+) -> str | None:
+    """Drop one folder from a category. The folder itself is kept."""
+    cat = await db_session.scalar(
+        select(CitizenCategory).where(CitizenCategory.id == category_id)
+    )
+    if cat is None:
+        return "not_found"
+    link = await db_session.scalar(
+        select(CitizenCategoryFolder).where(
+            CitizenCategoryFolder.category_id == category_id,
+            CitizenCategoryFolder.node_id == node_id,
+        )
+    )
+    if link is None:
+        return "not_found"
+    await db_session.delete(link)
+    await db_session.flush()
+    return None
