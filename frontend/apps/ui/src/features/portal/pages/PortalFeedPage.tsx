@@ -12,12 +12,15 @@ import {
   type PortalFeedSection,
   type PortalNewsItem
 } from "@/features/portal/portalApiSlice"
+import {
+  newsAttachmentLabel,
+  newsAttachmentPath
+} from "@/features/portal/newsAttachment"
 import {makePortalDocumentNavState} from "@/features/portal/portalNavState"
 import {PORTAL_FEED_MANAGE, PORTAL_FEED_VIEW, PORTAL_VIEW} from "@/scopes"
 import {selectCurrentUser} from "@/slices/currentUser"
 import type {UserDetails} from "@/types"
 import {formatApiDateTime} from "@/utils/formatDateTime"
-import {drop_extension} from "@/utils"
 import {
   ActionIcon,
   Anchor,
@@ -189,10 +192,29 @@ export default function PortalFeedPage() {
     )
     setArchiveNowAt(null)
     setAttachmentPick(
-      (item.attachments ?? []).map(a => ({
-        node_id: a.node_id,
-        title: a.title
-      }))
+      (item.attachments ?? []).flatMap(att => {
+        if (att.handbook_article_id) {
+          return [
+            {
+              source: "handbook" as const,
+              id: att.handbook_article_id,
+              title: att.title,
+              ctype: att.ctype
+            }
+          ]
+        }
+        if (att.node_id) {
+          return [
+            {
+              source: "node" as const,
+              id: att.node_id,
+              title: att.title,
+              ctype: att.ctype
+            }
+          ]
+        }
+        return []
+      })
     )
     editorHandlers.open()
   }
@@ -220,7 +242,11 @@ export default function PortalFeedPage() {
       })
       return
     }
-    const ids = attachmentPick.map(a => a.node_id)
+    const attachments = attachmentPick.map(item =>
+      item.source === "handbook"
+        ? {handbook_article_id: item.id}
+        : {node_id: item.id}
+    )
     const category = formCategory.trim() || null
     const expires_at = expiresDate.toISOString()
     try {
@@ -232,7 +258,7 @@ export default function PortalFeedPage() {
           category,
           is_pinned: formPinned,
           expires_at,
-          attachment_node_ids: ids
+          attachments
         }).unwrap()
       } else {
         await createNews({
@@ -241,7 +267,7 @@ export default function PortalFeedPage() {
           category,
           is_pinned: formPinned,
           expires_at,
-          attachment_node_ids: ids
+          attachments
         }).unwrap()
       }
     } catch {
@@ -451,23 +477,29 @@ export default function PortalFeedPage() {
                         {t("portal.news_attachments")}
                       </Text>
                       <Stack gap={4}>
-                        {(item.attachments ?? []).map(att =>
-                          documentNavState ? (
+                        {(item.attachments ?? []).map(att => {
+                          const href = newsAttachmentPath(att)
+                          const label = newsAttachmentLabel(att)
+                          const key = att.handbook_article_id ?? att.node_id ?? label
+                          if (!href || (att.node_id && !documentNavState)) {
+                            return (
+                              <Text key={key} size="sm">
+                                {label}
+                              </Text>
+                            )
+                          }
+                          return (
                             <Anchor
-                              key={att.node_id}
+                              key={key}
                               component={Link}
-                              to={`/document/${att.node_id}`}
-                              state={documentNavState}
+                              to={href}
+                              state={att.node_id ? documentNavState : undefined}
                               size="sm"
                             >
-                              {drop_extension(att.title)}
+                              {label}
                             </Anchor>
-                          ) : (
-                            <Text key={att.node_id} size="sm">
-                              {drop_extension(att.title)}
-                            </Text>
                           )
-                        )}
+                        })}
                       </Stack>
                     </Stack>
                   ) : null}
@@ -631,7 +663,7 @@ export default function PortalFeedPage() {
             autosize
             maxRows={20}
           />
-          {canManage && canBrowsePortal && portalRoot ? (
+          {canManage ? (
             <Stack gap="xs">
               <Text size="sm" fw={500}>
                 {t("portal.news_attachments")}
@@ -654,10 +686,6 @@ export default function PortalFeedPage() {
                 </Text>
               </Group>
             </Stack>
-          ) : canManage && !canBrowsePortal ? (
-            <Text size="xs" c="dimmed">
-              {t("portal.news_attachments_need_portal_view")}
-            </Text>
           ) : null}
           <Group justify="flex-end" mt="sm">
             <Button variant="default" onClick={closeEditor}>
@@ -670,11 +698,11 @@ export default function PortalFeedPage() {
         </Stack>
       </Modal>
 
-      {portalRoot ? (
+      {canManage ? (
         <NewsAttachmentPickerModal
           opened={pickOpen}
           onClose={pickHandlers.close}
-          portalRoot={portalRoot}
+          portalRoot={canBrowsePortal ? (portalRoot ?? null) : null}
           value={attachmentPick}
           onChange={setAttachmentPick}
         />

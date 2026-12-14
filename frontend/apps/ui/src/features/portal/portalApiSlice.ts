@@ -7,9 +7,15 @@ export type PortalRoot = {
 }
 
 export type PortalNewsAttachment = {
-  node_id: string
+  node_id: string | null
+  handbook_article_id: string | null
   title: string
   ctype: string
+}
+
+export type PortalNewsAttachmentIn = {
+  node_id?: string
+  handbook_article_id?: string
 }
 
 export type DocumentNewsRef = {
@@ -129,7 +135,7 @@ const injected = apiSlice.injectEndpoints({
         category?: string | null
         is_pinned?: boolean
         expires_at: string
-        attachment_node_ids: string[]
+        attachments: PortalNewsAttachmentIn[]
       }
     >({
       query: body => ({
@@ -152,6 +158,7 @@ const injected = apiSlice.injectEndpoints({
         is_pinned?: boolean
         expires_at?: string | null
         attachment_node_ids?: string[]
+        attachments?: PortalNewsAttachmentIn[]
       }
     >({
       query: ({id, ...patch}) => ({

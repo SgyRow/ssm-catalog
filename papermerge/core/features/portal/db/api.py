@@ -12,6 +12,7 @@ from papermerge.core.db import common as dbapi_common
 from papermerge.core.db.common import get_ancestors, get_descendants
 from papermerge.core.features.auth import scopes
 from papermerge.core.features.groups.db import api as groups_dbapi
+from papermerge.core.features.handbook.db import orm as hb_orm
 from papermerge.core.features.portal.constants import (
     PORTAL_GROUP_NAME,
     PORTAL_ROOT_FOLDER_TITLE,
@@ -181,12 +182,58 @@ async def validate_portal_news_attachment_nodes(
     return ordered
 
 
+def _dedupe_attachment_refs(
+    refs: list[tuple[str, UUID]],
+) -> list[tuple[str, UUID]]:
+    seen: set[tuple[str, UUID]] = set()
+    ordered: list[tuple[str, UUID]] = []
+    for kind, ref_id in refs:
+        key = (kind, ref_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        ordered.append(key)
+    return ordered
+
+
+async def validate_portal_news_attachment_refs(
+    db_session: AsyncSession,
+    user_id: UUID,
+    refs: list[tuple[str, UUID]],
+) -> list[tuple[str, UUID]]:
+    """Ordered unique ``(kind, id)`` pairs.
+
+    ``kind`` is ``node`` (catalog document) or ``handbook`` (article or file).
+    """
+    if len(refs) > MAX_PORTAL_NEWS_ATTACHMENTS:
+        raise ValueError("too_many_attachments")
+    ordered = _dedupe_attachment_refs(refs)
+    node_ids = [ref_id for kind, ref_id in ordered if kind == "node"]
+    if node_ids:
+        await validate_portal_news_attachment_nodes(db_session, user_id, node_ids)
+    handbook_ids = [ref_id for kind, ref_id in ordered if kind == "handbook"]
+    if handbook_ids:
+        found = set(
+            (
+                await db_session.scalars(
+                    select(hb_orm.HandbookArticle.id).where(
+                        hb_orm.HandbookArticle.id.in_(handbook_ids)
+                    )
+                )
+            ).all()
+        )
+        for article_id in handbook_ids:
+            if article_id not in found:
+                raise ValueError("handbook_attachment_missing")
+    return ordered
+
+
 async def _attachments_by_news_ids(
     db_session: AsyncSession, news_ids: list[UUID]
 ) -> dict[UUID, list[dict]]:
     if not news_ids:
         return {}
-    stmt = (
+    node_stmt = (
         select(
             portal_orm.PortalNewsAttachment.news_id,
             portal_orm.PortalNewsAttachment.node_id,
@@ -196,18 +243,53 @@ async def _attachments_by_news_ids(
         )
         .join(orm.Node, orm.Node.id == portal_orm.PortalNewsAttachment.node_id)
         .where(portal_orm.PortalNewsAttachment.news_id.in_(news_ids))
-        .order_by(
-            portal_orm.PortalNewsAttachment.news_id,
-            portal_orm.PortalNewsAttachment.sort_order,
-        )
     )
-    by_news: dict[UUID, list[dict]] = {nid: [] for nid in news_ids}
-    for row in (await db_session.execute(stmt)).all():
-        news_id, node_id, _so, title, ctype = row
-        by_news[news_id].append(
-            {"node_id": node_id, "title": title, "ctype": ctype}
+    handbook_stmt = (
+        select(
+            portal_orm.PortalNewsHandbookAttachment.news_id,
+            portal_orm.PortalNewsHandbookAttachment.article_id,
+            portal_orm.PortalNewsHandbookAttachment.sort_order,
+            hb_orm.HandbookArticle.title,
+            hb_orm.HandbookArticle.kind,
         )
-    return by_news
+        .join(
+            hb_orm.HandbookArticle,
+            hb_orm.HandbookArticle.id
+            == portal_orm.PortalNewsHandbookAttachment.article_id,
+        )
+        .where(portal_orm.PortalNewsHandbookAttachment.news_id.in_(news_ids))
+    )
+    pending: dict[UUID, list[tuple[int, dict]]] = {nid: [] for nid in news_ids}
+    for row in (await db_session.execute(node_stmt)).all():
+        news_id, node_id, sort_order, title, ctype = row
+        pending[news_id].append(
+            (
+                sort_order,
+                {
+                    "node_id": node_id,
+                    "handbook_article_id": None,
+                    "title": title,
+                    "ctype": ctype,
+                },
+            )
+        )
+    for row in (await db_session.execute(handbook_stmt)).all():
+        news_id, article_id, sort_order, title, kind = row
+        pending[news_id].append(
+            (
+                sort_order,
+                {
+                    "node_id": None,
+                    "handbook_article_id": article_id,
+                    "title": title,
+                    "ctype": kind,
+                },
+            )
+        )
+    return {
+        news_id: [item for _order, item in sorted(rows, key=lambda pair: pair[0])]
+        for news_id, rows in pending.items()
+    }
 
 
 async def _replace_news_attachments(
@@ -226,6 +308,37 @@ async def _replace_news_attachments(
                 news_id=news_id, node_id=nid, sort_order=i
             )
         )
+
+
+async def _replace_news_attachment_refs(
+    db_session: AsyncSession,
+    news_id: UUID,
+    refs: list[tuple[str, UUID]],
+) -> None:
+    """Replace catalog and handbook attachments, keeping the given order."""
+    await db_session.execute(
+        delete(portal_orm.PortalNewsAttachment).where(
+            portal_orm.PortalNewsAttachment.news_id == news_id
+        )
+    )
+    await db_session.execute(
+        delete(portal_orm.PortalNewsHandbookAttachment).where(
+            portal_orm.PortalNewsHandbookAttachment.news_id == news_id
+        )
+    )
+    for i, (kind, ref_id) in enumerate(refs):
+        if kind == "handbook":
+            db_session.add(
+                portal_orm.PortalNewsHandbookAttachment(
+                    news_id=news_id, article_id=ref_id, sort_order=i
+                )
+            )
+        else:
+            db_session.add(
+                portal_orm.PortalNewsAttachment(
+                    news_id=news_id, node_id=ref_id, sort_order=i
+                )
+            )
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -398,6 +511,7 @@ async def create_portal_news(
     category: str | None = None,
     is_pinned: bool = False,
     expires_at: datetime | None = None,
+    attachment_refs: list[tuple[str, UUID]] | None = None,
 ) -> dict:
     row = portal_orm.PortalNews(
         title=title,
@@ -409,7 +523,10 @@ async def create_portal_news(
     )
     db_session.add(row)
     await db_session.flush()
-    await _replace_news_attachments(db_session, row.id, attachment_node_ids)
+    if attachment_refs is not None:
+        await _replace_news_attachment_refs(db_session, row.id, attachment_refs)
+    else:
+        await _replace_news_attachments(db_session, row.id, attachment_node_ids)
     await db_session.flush()
     att_map = await _attachments_by_news_ids(db_session, [row.id])
     return _news_dict(
@@ -427,6 +544,7 @@ async def update_portal_news(
     body: str | None,
     attachment_node_ids: list[UUID] | None,
     replace_attachments: bool,
+    attachment_refs: list[tuple[str, UUID]] | None = None,
     category: str | None = None,
     update_category: bool = False,
     is_pinned: bool | None = None,
@@ -448,7 +566,9 @@ async def update_portal_news(
         row.is_pinned = is_pinned
     if update_expires_at:
         row.expires_at = _as_utc(expires_at) if expires_at is not None else None
-    if replace_attachments and attachment_node_ids is not None:
+    if attachment_refs is not None:
+        await _replace_news_attachment_refs(db_session, news_id, attachment_refs)
+    elif replace_attachments and attachment_node_ids is not None:
         await _replace_news_attachments(db_session, news_id, attachment_node_ids)
     await db_session.flush()
     # `updated_at` has onupdate=func.now() and is expired on flush; reload it

@@ -183,6 +183,20 @@ async def list_news_for_document(
     return [portal_schema.DocumentNewsRef(**row) for row in rows]
 
 
+def _news_attachment_refs(
+    attachments: list[portal_schema.PortalNewsAttachmentIn] | None,
+) -> list[tuple[str, UUID]] | None:
+    if attachments is None:
+        return None
+    refs: list[tuple[str, UUID]] = []
+    for item in attachments:
+        if item.handbook_article_id is not None:
+            refs.append(("handbook", item.handbook_article_id))
+        elif item.node_id is not None:
+            refs.append(("node", item.node_id))
+    return refs
+
+
 @router.post("/feed", response_model=portal_schema.PortalNewsOut)
 async def create_portal_feed_item(
     payload: portal_schema.PortalNewsCreateIn,
@@ -194,10 +208,18 @@ async def create_portal_feed_item(
     """Publish a news item on the portal feed.
 
     """
+    attachment_refs = _news_attachment_refs(payload.attachments)
     try:
-        attachment_ids = await portal_dbapi.validate_portal_news_attachment_nodes(
-            db_session, user.id, list(payload.attachment_node_ids)
-        )
+        if attachment_refs is not None:
+            validated_refs = await portal_dbapi.validate_portal_news_attachment_refs(
+                db_session, user.id, attachment_refs
+            )
+            attachment_ids: list[UUID] = []
+        else:
+            validated_refs = None
+            attachment_ids = await portal_dbapi.validate_portal_news_attachment_nodes(
+                db_session, user.id, list(payload.attachment_node_ids)
+            )
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
     row = await portal_dbapi.create_portal_news(
@@ -209,6 +231,7 @@ async def create_portal_feed_item(
         category=payload.category,
         is_pinned=payload.is_pinned,
         expires_at=payload.expires_at,
+        attachment_refs=validated_refs,
     )
     await lib_ts_api.add_audit(
         db_session,
@@ -243,15 +266,23 @@ async def update_portal_feed_item(
     """Update a portal news item.
 
     """
-    replace_attachments = payload.attachment_node_ids is not None
+    attachment_refs = _news_attachment_refs(payload.attachments)
+    replace_attachments = (
+        payload.attachment_node_ids is not None and attachment_refs is None
+    )
     attachment_ids: list[UUID] | None = None
-    if replace_attachments:
-        try:
+    validated_refs: list[tuple[str, UUID]] | None = None
+    try:
+        if attachment_refs is not None:
+            validated_refs = await portal_dbapi.validate_portal_news_attachment_refs(
+                db_session, user.id, attachment_refs
+            )
+        elif replace_attachments:
             attachment_ids = await portal_dbapi.validate_portal_news_attachment_nodes(
                 db_session, user.id, list(payload.attachment_node_ids or [])
             )
-        except ValueError as err:
-            raise HTTPException(status_code=400, detail=str(err)) from err
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
     row = await portal_dbapi.update_portal_news(
         db_session,
         news_id=news_id,
@@ -259,6 +290,7 @@ async def update_portal_feed_item(
         body=payload.body,
         attachment_node_ids=attachment_ids,
         replace_attachments=replace_attachments,
+        attachment_refs=validated_refs,
         category=payload.category,
         update_category="category" in payload.model_fields_set,
         is_pinned=payload.is_pinned,

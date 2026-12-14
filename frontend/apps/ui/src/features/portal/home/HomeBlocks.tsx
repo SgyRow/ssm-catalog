@@ -17,6 +17,10 @@ import {
 } from "@/features/library/libraryApiSlice"
 import {libraryItemHref, libraryItemKey} from "@/features/library/libraryItem"
 import {
+  newsAttachmentLabel,
+  newsAttachmentPath
+} from "@/features/portal/newsAttachment"
+import {
   useGetPortalFeedQuery,
   useGetPortalNodesQuery,
   type PortalNewsItem
@@ -27,7 +31,7 @@ import {
   useGetFeedbackThreadsQuery,
   useGetFeedbackWishesQuery
 } from "@/features/feedback/feedbackApiSlice"
-import {drop_extension, formatNodeDisplayTitle} from "@/utils"
+import {formatNodeDisplayTitle} from "@/utils"
 import {formatApiDateTimeCompact} from "@/utils/formatDateTime"
 import {Button, Pagination, Text, TextInput} from "@mantine/core"
 import {
@@ -296,6 +300,8 @@ function NewsPreview({
 }) {
   const {t} = useTranslation()
   const attachment = (item.attachments ?? [])[0]
+  const attachmentHref = attachment ? newsAttachmentPath(attachment) : null
+  const attachmentLabel = attachment ? newsAttachmentLabel(attachment) : ""
   const author = item.author_username
     ? ` · ${t("portal.feed_author")}: ${item.author_username}`
     : ""
@@ -313,18 +319,16 @@ function NewsPreview({
           {item.body}
         </Text>
       ) : null}
-      {attachment ? (
-        documentNavState ? (
-          <Link
-            className={classes.clip}
-            to={`/document/${attachment.node_id}`}
-            state={documentNavState}
-          >
-            {drop_extension(attachment.title)}
-          </Link>
-        ) : (
-          <span className={classes.clip}>{drop_extension(attachment.title)}</span>
-        )
+      {attachment && attachmentHref && (attachment.handbook_article_id || documentNavState) ? (
+        <Link
+          className={classes.clip}
+          to={attachmentHref}
+          state={attachment.node_id ? documentNavState : undefined}
+        >
+          {attachmentLabel}
+        </Link>
+      ) : attachment ? (
+        <span className={classes.clip}>{attachmentLabel}</span>
       ) : null}
     </article>
   )
