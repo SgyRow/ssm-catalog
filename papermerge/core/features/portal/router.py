@@ -2,6 +2,7 @@ from typing import Annotated, Literal, Union
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, Security
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from papermerge.core import exceptions as exc
@@ -10,6 +11,7 @@ from papermerge.core.db import common as dbapi_common
 from papermerge.core.db.engine import get_db
 from papermerge.core.features.auth import get_current_user, scopes
 from papermerge.core.features.nodes.db import api as nodes_dbapi
+from papermerge.core.features.nodes.db import orm as nodes_orm
 from papermerge.core.features.portal import schema as portal_schema
 from papermerge.core.features.portal.db import api as portal_dbapi
 from papermerge.core.features.portal.policy import require_portal_view_if_under_portal
@@ -145,6 +147,40 @@ async def get_portal_feed(
         num_pages=num_pages,
         items=items,
     )
+
+
+@router.get(
+    "/feed/by-document/{document_id}",
+    response_model=list[portal_schema.DocumentNewsRef],
+)
+async def list_news_for_document(
+    document_id: UUID,
+    user: Annotated[
+        schema.User, Security(get_current_user, scopes=[scopes.PORTAL_FEED_VIEW])
+    ],
+    db_session: AsyncSession = Depends(get_db),
+) -> list[portal_schema.DocumentNewsRef]:
+    """News posts that attach this document, so the viewer can open them."""
+    doc = (
+        await db_session.execute(
+            select(nodes_orm.Node).where(
+                nodes_orm.Node.id == document_id,
+                nodes_orm.Node.ctype == "document",
+                nodes_orm.Node.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    await dbapi_common.require_node_perm(
+        db_session,
+        node_id=document_id,
+        codename=scopes.NODE_VIEW,
+        user_id=user.id,
+    )
+    rows = await portal_dbapi.list_news_for_document(db_session, document_id)
+    await db_session.commit()
+    return [portal_schema.DocumentNewsRef(**row) for row in rows]
 
 
 @router.post("/feed", response_model=portal_schema.PortalNewsOut)

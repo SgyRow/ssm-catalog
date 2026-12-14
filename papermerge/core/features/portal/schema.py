@@ -125,3 +125,12 @@ class PortalNewsUpdateIn(BaseModel):
 
 class PortalNewsPinIn(BaseModel):
     pinned: bool
+
+
+class DocumentNewsRef(BaseModel):
+    """A news post that attaches the document open in the viewer."""
+
+    id: UUID
+    title: str
+    category: str | None = None
+    is_archived: bool = False

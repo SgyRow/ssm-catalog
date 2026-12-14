@@ -12,6 +12,13 @@ export type PortalNewsAttachment = {
   ctype: string
 }
 
+export type DocumentNewsRef = {
+  id: string
+  title: string
+  category: string | null
+  is_archived: boolean
+}
+
 export type PortalFeedSection = "active" | "archive" | "pinned"
 
 export type PortalNewsItem = {
@@ -110,6 +117,10 @@ const injected = apiSlice.injectEndpoints({
         `/portal/feed/categories?section=${section}`,
       providesTags: [{type: "PortalFeed", id: "CATEGORIES"}]
     }),
+    listDocumentNews: builder.query<DocumentNewsRef[], string>({
+      query: documentId => `/portal/feed/by-document/${documentId}`,
+      providesTags: [{type: "PortalFeed", id: "LIST"}]
+    }),
     createPortalNews: builder.mutation<
       PortalNewsItem,
       {
@@ -183,6 +194,7 @@ export const {
   useLazyGetPortalNodesQuery,
   useGetPortalFeedQuery,
   useGetPortalFeedCategoriesQuery,
+  useListDocumentNewsQuery,
   useCreatePortalNewsMutation,
   useUpdatePortalNewsMutation,
   useSetPortalNewsPinMutation,

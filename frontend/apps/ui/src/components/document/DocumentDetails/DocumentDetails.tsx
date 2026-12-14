@@ -22,6 +22,7 @@ import type {PanelMode} from "@/types"
 import DocumentLibraryPanel from "@/features/library/components/DocumentLibraryPanel"
 import DocumentFullVersionField from "@/features/document/components/DocumentFullVersionField"
 import DocumentMeasureLinks from "@/features/document/components/DocumentMeasureLinks"
+import DocumentNewsLinks from "@/features/document/components/DocumentNewsLinks"
 
 interface Args {
   doc?: DocumentType
@@ -63,6 +64,7 @@ export default function DocumentDetails({doc, docID, isLoading}: Args) {
             />
           </Group>
           {docID ? <DocumentMeasureLinks documentId={docID} /> : null}
+          {docID ? <DocumentNewsLinks documentId={docID} /> : null}
           {docID ? <DocumentFullVersionField documentId={docID} /> : null}
           {docID ? <DocumentLibraryPanel documentId={docID} /> : null}
         </Stack>
