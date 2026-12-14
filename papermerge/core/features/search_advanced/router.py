@@ -59,6 +59,7 @@ async def advanced_search(
     tag_ids: list[UUID] | None = Query(default=None),
     category_ids: list[UUID] | None = Query(default=None),
     kinds: list[MaterialKind] | None = Query(default=None),
+    under_id: UUID | None = Query(default=None),
     page_number: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> AdvancedSearchResponse:
@@ -66,7 +67,15 @@ async def advanced_search(
     if root_id is None:
         raise exc.HTTP404NotFound()
 
-    subtree = await portal_dbapi.get_portal_subtree_node_ids(db_session, root_id)
+    scope_id = root_id
+    if under_id is not None:
+        if not await portal_dbapi.is_node_under_portal_root(
+            db_session, under_id, root_id
+        ):
+            raise exc.HTTP403Forbidden()
+        scope_id = under_id
+
+    subtree = await portal_dbapi.get_portal_subtree_node_ids(db_session, scope_id)
     if not subtree:
         return AdvancedSearchResponse(
             page_size=page_size, page_number=1, num_pages=1, items=[]

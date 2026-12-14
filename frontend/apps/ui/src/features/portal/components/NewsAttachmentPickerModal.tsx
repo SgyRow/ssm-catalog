@@ -1,3 +1,4 @@
+import PortalSubtreeDocumentSearch from "@/features/portal/components/PortalSubtreeDocumentSearch"
 import {useGetPortalNodesQuery} from "@/features/portal/portalApiSlice"
 import type {NodeType} from "@/types"
 import {drop_extension} from "@/utils"
@@ -66,8 +67,8 @@ export default function NewsAttachmentPickerModal({
 
   const isPicked = (id: string) => value.some(p => p.node_id === id)
 
-  const addDocument = (node: NodeType) => {
-    if (node.ctype !== "document") {
+  const addDocument = (node: {id: string; title: string; ctype?: string}) => {
+    if (node.ctype && node.ctype !== "document") {
       return
     }
     if (isPicked(node.id)) {
@@ -90,6 +91,22 @@ export default function NewsAttachmentPickerModal({
         <Text size="sm" c="dimmed">
           {t("portal.news_pick_attachments_hint")}
         </Text>
+        <PortalSubtreeDocumentSearch
+          underId={portalRoot.id}
+          active={opened}
+          renderAction={item => (
+            <Button
+              size="compact-xs"
+              variant="light"
+              disabled={isPicked(item.id) || value.length >= maxAttachments}
+              onClick={() => addDocument(item)}
+            >
+              {isPicked(item.id)
+                ? t("portal.news_attachment_added")
+                : t("portal.news_add_document")}
+            </Button>
+          )}
+        />
         <Group gap="xs" wrap="wrap">
           {stack.map((crumb, idx) => (
             <Group gap={4} key={crumb.id} wrap="nowrap">

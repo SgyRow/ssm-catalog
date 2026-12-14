@@ -33,6 +33,8 @@ export type AdvancedSearchArgs = {
   tag_ids?: string[]
   category_ids?: string[]
   kinds?: MaterialKind[]
+  /** Limit matches to this portal folder and its descendants. */
+  under_id?: string
   page_number?: number
   page_size?: number
 }
@@ -48,6 +50,7 @@ function buildQuery(args: AdvancedSearchArgs): string {
   for (const id of args.tag_ids ?? []) params.append("tag_ids", id)
   for (const id of args.category_ids ?? []) params.append("category_ids", id)
   for (const kind of args.kinds ?? []) params.append("kinds", kind)
+  if (args.under_id) params.set("under_id", args.under_id)
   params.set("page_number", String(args.page_number ?? 1))
   params.set("page_size", String(args.page_size ?? 20))
   return `/advanced-search/?${params.toString()}`
@@ -61,4 +64,4 @@ const injected = apiSlice.injectEndpoints({
   })
 })
 
-export const {useLazyAdvancedSearchQuery} = injected
+export const {useAdvancedSearchQuery, useLazyAdvancedSearchQuery} = injected
