@@ -3,9 +3,11 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from papermerge.core.features.portal.db import api as portal_dbapi
+from papermerge.core.features.portal.db import orm as portal_orm
 
 
 @pytest.mark.asyncio
@@ -43,6 +45,20 @@ async def test_list_news_for_document_returns_only_linked_posts(
         body="",
         attachment_node_ids=[other.id],
         expires_at=future,
+    )
+    # now() is the transaction timestamp, so both inserts share created_at and
+    # "newest first" is undefined until the timestamps differ.
+    older = datetime.now(timezone.utc) - timedelta(days=1)
+    newer = datetime.now(timezone.utc)
+    await db_session.execute(
+        update(portal_orm.PortalNews)
+        .where(portal_orm.PortalNews.id == linked_live["id"])
+        .values(created_at=older)
+    )
+    await db_session.execute(
+        update(portal_orm.PortalNews)
+        .where(portal_orm.PortalNews.id == linked_archived["id"])
+        .values(created_at=newer)
     )
     await db_session.commit()
 
