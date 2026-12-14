@@ -66,6 +66,23 @@ def test_deduplicate_document_pages_preserves_folder_hits():
     assert len(out) == 1
 
 
+def _run_without_closing_loop(coro):
+    """Run *coro* without asyncio.run().
+
+    asyncio.run() closes the loop it creates. On Linux that also closes the
+    session loop pytest-asyncio still needs to tear down database fixtures.
+    """
+    policy = asyncio.get_event_loop_policy()
+    current = getattr(getattr(policy, "_local", None), "_loop", None)
+    if current is not None and not current.is_closed():
+        return current.run_until_complete(coro)
+    loop = policy.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
 def test_filter_deleted_drops_soft_deleted_nodes():
     alive_doc = str(uuid.uuid4())
     deleted_doc = str(uuid.uuid4())
@@ -94,7 +111,9 @@ def test_filter_deleted_drops_soft_deleted_nodes():
         )
     )
 
-    out = asyncio.run(filter_deleted_search_results(session, results))
+    # Do not use asyncio.run(): on Linux it closes the session event loop
+    # that pytest-asyncio still needs to tear down database fixtures.
+    out = _run_without_closing_loop(filter_deleted_search_results(session, results))
     assert out is results
     assert len(results.items) == 1
     assert _item_node_id(results.items[0]) == alive_doc
