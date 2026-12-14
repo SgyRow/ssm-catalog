@@ -66,7 +66,7 @@ class PortalNewsUserPin(Base):
 
 
 class PortalNewsAttachment(Base):
-    """Document nodes linked to a portal news post (portal catalog only)."""
+    """Catalog document nodes linked to a portal news post."""
 
     __tablename__ = "portal_news_attachments"
 
@@ -76,6 +76,22 @@ class PortalNewsAttachment(Base):
     )
     node_id: Mapped[UUID] = mapped_column(
         ForeignKey("nodes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class PortalNewsHandbookAttachment(Base):
+    """Handbook articles and file documents linked to a portal news post."""
+
+    __tablename__ = "portal_news_handbook_attachments"
+
+    news_id: Mapped[UUID] = mapped_column(
+        ForeignKey("portal_news.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    article_id: Mapped[UUID] = mapped_column(
+        ForeignKey("handbook_articles.id", ondelete="CASCADE"),
         primary_key=True,
     )
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

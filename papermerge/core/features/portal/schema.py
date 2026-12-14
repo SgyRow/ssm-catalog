@@ -14,11 +14,27 @@ class PortalRootOut(BaseModel):
 
 
 class PortalNewsAttachmentOut(BaseModel):
-    node_id: UUID
+    node_id: UUID | None = None
+    handbook_article_id: UUID | None = None
     title: str
     ctype: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PortalNewsAttachmentIn(BaseModel):
+    """One news attachment: a catalog document or a handbook item."""
+
+    node_id: UUID | None = None
+    handbook_article_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_target(self):
+        if (self.node_id is None) == (self.handbook_article_id is None):
+            raise ValueError(
+                "exactly one of node_id or handbook_article_id is required"
+            )
+        return self
 
 
 class PortalNewsOut(BaseModel):
@@ -46,6 +62,7 @@ class PortalNewsCreateIn(BaseModel):
     is_pinned: bool = False
     expires_at: datetime
     attachment_node_ids: list[UUID] = Field(default_factory=list, max_length=30)
+    attachments: list[PortalNewsAttachmentIn] | None = Field(None, max_length=30)
 
     @field_validator("title")
     @classmethod
@@ -80,6 +97,7 @@ class PortalNewsUpdateIn(BaseModel):
     is_pinned: bool | None = None
     expires_at: datetime | None = None
     attachment_node_ids: list[UUID] | None = Field(None, max_length=30)
+    attachments: list[PortalNewsAttachmentIn] | None = Field(None, max_length=30)
 
     @model_validator(mode="after")
     def at_least_one_field(self):
@@ -91,10 +109,11 @@ class PortalNewsUpdateIn(BaseModel):
             and self.expires_at is None
             and "expires_at" not in self.model_fields_set
             and self.attachment_node_ids is None
+            and self.attachments is None
         ):
             raise ValueError(
                 "at least one of title, body, category, is_pinned, "
-                "expires_at, attachment_node_ids is required"
+                "expires_at, attachment_node_ids, attachments is required"
             )
         return self
 

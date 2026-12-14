@@ -10,6 +10,7 @@ from .features.shared_nodes.db.orm import SharedNode
 from .features.portal.db.orm import (
     PortalNews,
     PortalNewsAttachment,
+    PortalNewsHandbookAttachment,
     PortalNewsUserPin,
     PortalSettings,
 )
@@ -41,6 +42,7 @@ __all__ = [
     'SharedNode',
     'PortalNews',
     'PortalNewsAttachment',
+    'PortalNewsHandbookAttachment',
     'PortalNewsUserPin',
     'PortalSettings',
     'NodeVisibility',
