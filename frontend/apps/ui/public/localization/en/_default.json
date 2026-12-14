@@ -385,6 +385,7 @@
   "portal.news_delete_title": "Delete post",
   "portal.news_delete_confirm": "Delete this post? This cannot be undone.",
   "portal.news_attachments": "Attachments",
+  "portal.news_used_in": "Linked news",
   "portal.news_pick_attachments": "Choose documents",
   "portal.news_pick_attachments_hint": "Open folders and add documents from the portal catalog, or find a document by name.",
   "portal.picker_search_placeholder": "Find a document by name",

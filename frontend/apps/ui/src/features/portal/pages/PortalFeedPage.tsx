@@ -53,9 +53,9 @@ import {
   IconPlus,
   IconTrash
 } from "@tabler/icons-react"
-import {useMemo, useState} from "react"
+import {useEffect, useMemo, useState} from "react"
 import {useSelector} from "react-redux"
-import {Link} from "react-router-dom"
+import {Link, useSearchParams} from "react-router-dom"
 import {useTranslation} from "react-i18next"
 
 import classes from "@/components/ViewportPage.module.css"
@@ -110,10 +110,26 @@ export default function PortalFeedPage() {
     [portalRoot]
   )
 
+  const [searchParams] = useSearchParams()
+  const focusNews = searchParams.get("news")
   const [page, setPage] = useState(1)
-  const [section, setSection] = useState<PortalFeedSection>("active")
+  const [section, setSection] = useState<PortalFeedSection>(() =>
+    searchParams.get("section") === "archive" ? "archive" : "active"
+  )
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null)
   const pageSize = 15
+
+  useEffect(() => {
+    if (!focusNews) {
+      return
+    }
+    const next = searchParams.get("section")
+    if (next === "archive" || next === "active") {
+      setSection(next)
+      setPage(1)
+      setCategoryFilter(null)
+    }
+  }, [focusNews, searchParams])
 
   const {data, isLoading, error, refetch} = useGetPortalFeedQuery(
     {
@@ -286,6 +302,15 @@ export default function PortalFeedPage() {
     setPage(1)
   }
 
+  useEffect(() => {
+    if (!focusNews || !(data?.items ?? []).some(row => row.id === focusNews)) {
+      return
+    }
+    document.getElementById(`news-${focusNews}`)?.scrollIntoView({
+      block: "center"
+    })
+  }, [focusNews, data])
+
   if (!canView) {
     return (
       <Text p="md" c="dimmed">
@@ -372,7 +397,7 @@ export default function PortalFeedPage() {
       ) : (
         <Stack gap="md">
           {rows.map(item => (
-            <Paper key={item.id} withBorder p="md" shadow="xs">
+            <Paper id={`news-${item.id}`} key={item.id} withBorder p="md" shadow="xs">
               <Group justify="space-between" align="flex-start" wrap="nowrap">
                 <Stack gap={6} style={{flex: 1, minWidth: 0}}>
                   <Group gap="xs" wrap="wrap">

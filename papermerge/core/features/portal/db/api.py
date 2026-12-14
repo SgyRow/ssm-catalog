@@ -519,3 +519,28 @@ async def delete_portal_news(db_session: AsyncSession, news_id: UUID) -> bool:
         return False
     await db_session.delete(row)
     return True
+
+
+async def list_news_for_document(
+    db_session: AsyncSession, document_id: UUID
+) -> list[dict]:
+    """News posts that attach this document, newest first."""
+    stmt = (
+        select(portal_orm.PortalNews)
+        .join(
+            portal_orm.PortalNewsAttachment,
+            portal_orm.PortalNewsAttachment.news_id == portal_orm.PortalNews.id,
+        )
+        .where(portal_orm.PortalNewsAttachment.node_id == document_id)
+        .order_by(desc(portal_orm.PortalNews.created_at))
+    )
+    rows = (await db_session.scalars(stmt)).all()
+    return [
+        {
+            "id": row.id,
+            "title": row.title,
+            "category": row.category,
+            "is_archived": is_news_archived(row.expires_at),
+        }
+        for row in rows
+    ]

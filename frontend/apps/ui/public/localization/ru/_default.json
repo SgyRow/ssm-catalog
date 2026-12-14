@@ -385,6 +385,7 @@
   "portal.news_delete_title": "Удалить новость",
   "portal.news_delete_confirm": "Удалить эту запись? Действие необратимо.",
   "portal.news_attachments": "Вложения",
+  "portal.news_used_in": "Привязано к новостям",
   "portal.news_pick_attachments": "Выбор документов",
   "portal.news_pick_attachments_hint": "Откройте разделы и добавьте документы из каталога портала или найдите документ по названию.",
   "portal.picker_search_placeholder": "Найти документ по названию",
