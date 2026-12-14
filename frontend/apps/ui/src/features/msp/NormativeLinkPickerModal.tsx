@@ -1,3 +1,4 @@
+import PortalSubtreeDocumentSearch from "@/features/portal/components/PortalSubtreeDocumentSearch"
 import {useGetPortalNodesQuery} from "@/features/portal/portalApiSlice"
 import type {NormativeRegistry} from "@/features/msp/mspApiSlice"
 import type {NodeType} from "@/types"
@@ -115,6 +116,28 @@ export default function NormativeLinkPickerModal({
         <Text size="sm" c="dimmed">
           {t("msp.normative.pick_hint", {bucket: bucketTitle})}
         </Text>
+        <PortalSubtreeDocumentSearch
+          underId={registry.folder_id}
+          active={opened}
+          renderAction={item => {
+            const already = excludeDocumentIds?.has(item.id)
+            return (
+              <Button
+                size="xs"
+                variant="light"
+                disabled={already}
+                onClick={() => {
+                  onPick({id: item.id, title: item.title})
+                  onClose()
+                }}
+              >
+                {already
+                  ? t("msp.normative.already_linked")
+                  : t("msp.normative.attach")}
+              </Button>
+            )
+          }}
+        />
         <Group gap="xs" wrap="wrap">
           <Anchor
             component="button"
