@@ -147,6 +147,53 @@ async def _ensure_section(
     return section_id, group_id, None
 
 
+async def ensure_center_docs_section(
+    db_session: AsyncSession,
+) -> tuple[UUID | None, str | None]:
+    """Ensure the empty «Документы центра» section exists at the portal root.
+
+    Idempotent: creates the folder (and publishes its visibility) only when
+    missing. Does not commit — the caller owns the transaction.
+    """
+    root_id = await portal_dbapi.get_portal_root_id(db_session)
+    group_id = await portal_dbapi.get_portal_group_id(db_session)
+    if root_id is None:
+        return None, "portal_not_configured"
+    if group_id is None:
+        group_id = (
+            await db_session.execute(
+                select(nodes_orm.Node.group_id).where(nodes_orm.Node.id == root_id)
+            )
+        ).scalar_one_or_none()
+    if group_id is None:
+        return None, "portal_not_configured"
+
+    section_id = await find_folder_id_by_title(
+        db_session,
+        parent_id=root_id,
+        title=folder_template.CENTER_DOCS_SECTION_FOLDER,
+        user_id=None,
+        group_id=group_id,
+        trashed=False,
+    )
+    if section_id is None:
+        section_id = uuid.uuid4()
+        db_session.add(
+            nodes_orm.Folder(
+                id=section_id,
+                user_id=None,
+                group_id=group_id,
+                title=folder_template.CENTER_DOCS_SECTION_FOLDER,
+                parent_id=root_id,
+                ctype="folder",
+                sort_index=await next_sort_index(db_session, root_id),
+            )
+        )
+        await db_session.flush()
+    await _publish_section_if_unset(db_session, section_id)
+    return section_id, None
+
+
 async def _publish_section_if_unset(db_session: AsyncSession, section_id: UUID) -> None:
     """A new section has no visibility row, which means private.
 

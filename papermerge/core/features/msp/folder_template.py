@@ -34,6 +34,8 @@ INFORMATION_FOLDER = "Информационные материалы"
 STANDS_SOURCE_FOLDER = "На стенды"
 # Portal-root section: one child folder per measure, holding stand materials.
 STANDS_SECTION_FOLDER = "Оформление стендов"
+# Portal-root section holding center documents (empty folder for now).
+CENTER_DOCS_SECTION_FOLDER = "Документы центра"
 
 # Central registry at the portal root: real NPA documents live here.
 NORMATIVE_REGISTRY_FOLDER = "Нормативные правовые акты"

@@ -39,9 +39,22 @@ async def portal_init():
             )
         else:
             await db_session.commit()
+        from papermerge.core.features.msp.stands import ensure_center_docs_section
+
+        center_docs_id, cd_err = await ensure_center_docs_section(db_session)
+        if cd_err:
+            console.print(
+                f"Center docs section skipped: {cd_err}", style="yellow"
+            )
+        else:
+            await db_session.commit()
     console.print(
         f"Portal ready: root_node_id={root_id} group_id={group_id}", style="green"
     )
+    if center_docs_id:
+        console.print(
+            f"Center docs section: folder_id={center_docs_id}", style="green"
+        )
     if registry_id:
         console.print(
             f"Normative registry: folder_id={registry_id} "

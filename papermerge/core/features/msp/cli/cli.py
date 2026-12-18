@@ -188,6 +188,21 @@ async def ensure_stands():
     )
 
 
+@app.command("ensure-center-docs")
+@async_command
+async def ensure_center_docs():
+    """Ensure the «Документы центра» section exists at the portal root."""
+    from papermerge.core.features.msp.stands import ensure_center_docs_section
+
+    async with AsyncSessionLocal() as db_session:
+        section_id, err = await ensure_center_docs_section(db_session)
+        if err:
+            console.print(f"[red]Skipped:[/red] {err}")
+            raise typer.Exit(1)
+        await db_session.commit()
+    console.print(f"[green]Center docs[/green] section={section_id}")
+
+
 @app.command("pdf")
 @async_command
 async def msp_pdf_render(

@@ -138,6 +138,7 @@
   "portal.home": "Главная",
   "portal.catalog_nav": "Библиотека",
   "portal.stands_nav": "Оформление стендов",
+  "portal.centerDocs_nav": "Документы центра",
   "portal.stands_add_section": "Добавить раздел",
   "portal.stands_section_name": "Название раздела",
   "portal.stands_section_placeholder": "Например: Ванино",

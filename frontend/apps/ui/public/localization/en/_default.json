@@ -138,6 +138,7 @@
   "portal.home": "Home",
   "portal.catalog_nav": "Library",
   "portal.stands_nav": "Stand materials",
+  "portal.centerDocs_nav": "Center documents",
   "portal.stands_add_section": "Add section",
   "portal.stands_section_name": "Section name",
   "portal.stands_section_placeholder": "For example: Vanino",
