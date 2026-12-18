@@ -1,5 +1,8 @@
 import {useGetFeedbackUnreadQuery} from "@/features/feedback/feedbackApiSlice"
-import {STANDS_SECTION} from "@/features/msp/standSection"
+import {
+  CENTER_DOCS_SECTION,
+  STANDS_SECTION
+} from "@/features/msp/standSection"
 import {useGetFolderQuery} from "@/features/nodes/apiSlice"
 import {
   useGetPortalNodesQuery,
@@ -34,6 +37,7 @@ import {
   IconBook2,
   IconHome,
   IconPresentation,
+  IconFolder,
   IconMessages,
   IconMessageQuestion,
   IconNotebook,
@@ -51,7 +55,11 @@ import {useTranslation} from "react-i18next"
 /** Exact title of the Q&A folder under the portal library root. */
 const QA_FOLDER_TITLE = "Спрашивали - Отвечаем"
 
-function useNavActive(qaFolderId?: string | null, standsFolderId?: string | null) {
+function useNavActive(
+  qaFolderId?: string | null,
+  standsFolderId?: string | null,
+  centerDocsFolderId?: string | null
+) {
   const {pathname} = useLocation()
   const folderMatch = pathname.match(/^\/portal\/folder\/([^/]+)/)
   const folderId = folderMatch?.[1]
@@ -72,6 +80,10 @@ function useNavActive(qaFolderId?: string | null, standsFolderId?: string | null
   const onStands = Boolean(
     standsFolderId && (onExact(standsFolderId) || inCrumb(standsFolderId))
   )
+  const onCenterDocs = Boolean(
+    centerDocsFolderId &&
+      (onExact(centerDocsFolderId) || inCrumb(centerDocsFolderId))
+  )
   return {
     home: pathname === "/portal",
     catalog:
@@ -79,8 +91,10 @@ function useNavActive(qaFolderId?: string | null, standsFolderId?: string | null
         pathname === "/portal/folder") &&
       crumbsReady &&
       !onQa &&
-      !onStands,
+      !onStands &&
+      !onCenterDocs,
     stands: onStands,
+    centerDocs: onCenterDocs,
     qa: onQa,
     citizenCategories:
       pathname === "/citizen-categories" ||
@@ -131,10 +145,18 @@ function NavBarFull() {
   })
   const qaFolder = usePortalRootChild(QA_FOLDER_TITLE)
   const standsFolder = usePortalRootChild(STANDS_SECTION)
-  const active = useNavActive(qaFolder?.id, standsFolder?.id)
+  const centerDocsFolder = usePortalRootChild(CENTER_DOCS_SECTION)
+  const active = useNavActive(
+    qaFolder?.id,
+    standsFolder?.id,
+    centerDocsFolder?.id
+  )
   const catalogPath = portalRoot ? `/portal/folder/${portalRoot.id}` : "/portal"
   const qaPath = qaFolder ? `/portal/folder/${qaFolder.id}` : null
   const standsPath = standsFolder ? `/portal/folder/${standsFolder.id}` : null
+  const centerDocsPath = centerDocsFolder
+    ? `/portal/folder/${centerDocsFolder.id}`
+    : null
 
   if (status == "loading" || isLoading) {
     return <>{t("common.loading")}</>
@@ -175,6 +197,17 @@ function NavBarFull() {
             <Group wrap="nowrap" gap="xs">
               <IconPresentation />
               {t("portal.stands_nav")}
+            </Group>
+          </Link>
+        )}
+        {scopes.includes(PORTAL_VIEW) && centerDocsPath && (
+          <Link
+            to={centerDocsPath}
+            className={active.centerDocs ? "active" : undefined}
+          >
+            <Group wrap="nowrap" gap="xs">
+              <IconFolder />
+              {t("portal.centerDocs_nav")}
             </Group>
           </Link>
         )}
@@ -282,10 +315,18 @@ function NavBarCollapsed() {
   })
   const qaFolder = usePortalRootChild(QA_FOLDER_TITLE)
   const standsFolder = usePortalRootChild(STANDS_SECTION)
-  const active = useNavActive(qaFolder?.id, standsFolder?.id)
+  const centerDocsFolder = usePortalRootChild(CENTER_DOCS_SECTION)
+  const active = useNavActive(
+    qaFolder?.id,
+    standsFolder?.id,
+    centerDocsFolder?.id
+  )
   const catalogPath = portalRoot ? `/portal/folder/${portalRoot.id}` : "/portal"
   const qaPath = qaFolder ? `/portal/folder/${qaFolder.id}` : null
   const standsPath = standsFolder ? `/portal/folder/${standsFolder.id}` : null
+  const centerDocsPath = centerDocsFolder
+    ? `/portal/folder/${centerDocsFolder.id}`
+    : null
 
   if (status == "loading" || isLoading) {
     return <>{t("common.loading")}</>
@@ -323,6 +364,16 @@ function NavBarCollapsed() {
           <Link to={standsPath} className={active.stands ? "active" : undefined}>
             <Group>
               <IconPresentation />
+            </Group>
+          </Link>
+        )}
+        {scopes.includes(PORTAL_VIEW) && centerDocsPath && (
+          <Link
+            to={centerDocsPath}
+            className={active.centerDocs ? "active" : undefined}
+          >
+            <Group>
+              <IconFolder />
             </Group>
           </Link>
         )}

@@ -7,9 +7,13 @@ import {
   HideEmptyFolders,
   INFORMATION_FOLDER
 } from "@/features/msp/occupiedFolders"
-import {STANDS_SECTION} from "@/features/msp/standSection"
+import {
+  HIDDEN_PORTAL_SECTIONS,
+  STANDS_SECTION,
+  isHiddenPortalSection
+} from "@/features/msp/standSection"
 
-const HIDDEN_FROM_CATALOG = [STANDS_SECTION]
+const HIDDEN_FROM_CATALOG = HIDDEN_PORTAL_SECTIONS
 import {useGetMspByNodeQuery} from "@/features/msp/mspApiSlice"
 import {
   makePortalDocumentNavState,
@@ -111,7 +115,7 @@ export default function PortalFolderPage() {
 
   const catalogItems = useMemo(() => {
     const items = (data?.items ?? []).filter(
-      item => item.title !== STANDS_SECTION
+      item => !isHiddenPortalSection(item.title)
     )
     if (folderForParent?.title === STANDS_SECTION) {
       return [...items].sort((a, b) => a.title.localeCompare(b.title, "ru"))

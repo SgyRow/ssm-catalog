@@ -61,6 +61,11 @@ exec_msp_stands() {
     _run_core paper-cli msp ensure-stands || echo "[init] msp ensure-stands failed (see logs)"
 }
 
+exec_center_docs_section() {
+    echo "[init] Ensuring center-documents section..."
+    _run_core paper-cli msp ensure-center-docs || echo "[init] msp ensure-center-docs failed (see logs)"
+}
+
 exec_library_catalog_bootstrap() {
     echo "[init] Ensuring library catalog root..."
     _run_core paper-cli library init-catalog || echo "[init] library init-catalog failed (see logs)"
@@ -86,6 +91,7 @@ exec_init() {
     exec_assign_admin_role
     exec_portal_bootstrap
     exec_msp_stands
+    exec_center_docs_section
     exec_library_catalog_bootstrap
     exec_trash_purge
     exec_index_schema_apply

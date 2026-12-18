@@ -27,7 +27,7 @@ import {
   ERRORS_422_UNPROCESSABLE_CONTENT
 } from "@/cconstants"
 import {isSupportedFile, sortCommanderNodes} from "@/features/nodes/utils"
-import {STANDS_SECTION} from "@/features/msp/standSection"
+import {isHiddenPortalSection} from "@/features/msp/standSection"
 import {useGetPortalRootQuery} from "@/features/portal/portalApiSlice"
 import PortalFolderTree from "@/features/portal/components/PortalFolderTree"
 import {makePortalDocumentNavState} from "@/features/portal/portalNavState"
@@ -89,13 +89,16 @@ import NodesList from "./NodesList"
 import SupportedFilesInfoModal from "./SupportedFilesInfoModal"
 
 const REORDER_PAGE_SIZE = 1000
-const HIDDEN_PORTAL_ROOT_TITLES = [STANDS_SECTION]
+const HIDDEN_PORTAL_ROOT_TITLES = [
+  "Оформление стендов",
+  "Документы центра"
+]
 
 function hidePortalStandsSection(items: NodeType[]) {
-  // The section lives under the library root but is not part of the library.
-  // Hiding it only while the open folder id equals the root let it flash:
+  // The sections live under the library root but are not part of the library.
+  // Hiding them only while the open folder id equals the root let them flash:
   // the route changed first, and the previous root listing was still on screen.
-  return items.filter(item => item.title !== STANDS_SECTION)
+  return items.filter(item => !isHiddenPortalSection(item.title))
 }
 
 function moveNodeInList(
